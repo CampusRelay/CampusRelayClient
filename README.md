@@ -34,6 +34,9 @@ CampusRelay 把通知从管理端送到每间教室的屏幕。Client 运行在�
 
 ## 参与
 
+客户端尚未启动技术选型，正是参与设计的好时机。CampusRelay 正在招募早期贡献者，方向与申请方式见
+[招贤纳士](https://github.com/CampusRelay/.github/blob/main/JOIN_US.md)。
+
 - 有新需求或方案建议，请先提交 Issue 讨论；
 - 代码合入 `main` 前请通过 Pull Request；
 - 本项目使用 [GPL-3.0](LICENSE) 许可。
