@@ -1,0 +1,39 @@
+# CampusRelay Client
+
+CampusRelay 的教室端客户端。
+
+> **当前状态：仓库初始化。** 仅包含 GPL-3.0 许可证，客户端尚未开始实现，技术栈与目标平台待定。
+
+## 它要解决什么
+
+CampusRelay 把通知从管理端送到每间教室的屏幕。Client 运行在教室设备上，负责：
+
+- 设备注册与身份认证；
+- 与后端保持 WebSocket 长连接；
+- 接收班级消息并展示；
+- 回传送达确认（ACK）；
+- 断线重连与运行状态维护。
+
+以上为规划中的职责，最终以实际实现与接口文档为准。
+
+## 依赖的后端接口
+
+| 用途 | 接口 |
+| :--- | :--- |
+| 设备列表 / 注册 | `GET/POST /school/devices` |
+| 绑定 / 解绑教室 | `POST /school/devices/{device_id}/bind`、`/unbind` |
+| 设备长连接 | `WS /devices/{device_id}/ws` |
+| 拉取待投递消息 | `GET /devices/{device_id}/messages` |
+| 回传确认 | `POST /devices/{device_id}/messages/{message_id}/ack` |
+
+接口实现见 [CampusRelayServer](https://github.com/CampusRelay/CampusRelayServer)，本地启动后可访问 `/docs` 查看完整定义。
+
+## 技术选型
+
+尚未确定。首个设计 Issue 将讨论目标平台（Android / Windows / Linux kiosk / Web kiosk）、离线策略与自动更新方式。
+
+## 参与
+
+- 有新需求或方案建议，请先提交 Issue 讨论；
+- 代码合入 `main` 前请通过 Pull Request；
+- 本项目使用 [GPL-3.0](LICENSE) 许可。
