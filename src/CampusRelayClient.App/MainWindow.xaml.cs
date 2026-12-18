@@ -112,6 +112,13 @@ public partial class MainWindow : Window
             AppendLog("服务器地址必须是以 http:// 或 https:// 开头的完整地址");
             return;
         }
+        var serverKey = serverText.TrimEnd('/');
+        if (!string.Equals(_settings.DeviceServerUrl.TrimEnd('/'), serverKey, StringComparison.OrdinalIgnoreCase))
+        {
+            _settings.DeviceId = "";
+            _settings.SerialNumber = "";
+            _settings.DeviceServerUrl = "";
+        }
         _settings.ServerUrl = serverText;
         _settings.Save();
         if (!int.TryParse(_settings.DeviceId, out var deviceId) || deviceId <= 0 || string.IsNullOrWhiteSpace(_settings.SerialNumber))
@@ -124,6 +131,7 @@ public partial class MainWindow : Window
                 deviceId = provisioned.DeviceId;
                 _settings.DeviceId = deviceId.ToString();
                 _settings.SerialNumber = provisioned.SerialNumber;
+                _settings.DeviceServerUrl = serverKey;
                 AppendLog($"设备身份已自动生成：{provisioned.Name}");
             }
             catch (Exception error)
