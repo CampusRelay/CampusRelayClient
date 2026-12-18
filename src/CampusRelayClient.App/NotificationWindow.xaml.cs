@@ -3,6 +3,9 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 
+using Color = System.Windows.Media.Color;
+using Brushes = System.Windows.Media.Brushes;
+
 namespace CampusRelayClient.App;
 
 public partial class NotificationWindow : Window

@@ -1,6 +1,12 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.IO;
+using Forms = System.Windows.Forms;
+using Drawing = System.Drawing;
+
+using Color = System.Windows.Media.Color;
+using Brushes = System.Windows.Media.Brushes;
 
 namespace CampusRelayClient.App;
 
@@ -15,6 +21,9 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _messagePollCts;
     private Task? _messagePollTask;
     private readonly ClientSettings _settings;
+    private Forms.NotifyIcon? _trayIcon;
+    private bool _allowExit;
+    private bool _trayTipShown;
 
     public MainWindow()
     {
@@ -34,7 +43,63 @@ public partial class MainWindow : Window
             if (_connection is null && int.TryParse(_settings.DeviceId, out var id) && id > 0 && !string.IsNullOrWhiteSpace(_settings.SerialNumber))
                 ConnectButton_Click(this, new RoutedEventArgs());
         };
-        Closed += async (_, _) => await DisconnectAsync();
+        Closing += OnMainWindowClosing;
+        Closed += (_, _) => { _trayIcon?.Dispose(); _trayIcon = null; };
+        InitializeTrayIcon();
+        if (Environment.GetCommandLineArgs().Contains("--autostart")) Loaded += (_, _) => Hide();
+    }
+
+    private void InitializeTrayIcon()
+    {
+        try
+        {
+            var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "tray.ico");
+            _trayIcon = new Forms.NotifyIcon
+            {
+                Icon = File.Exists(iconPath) ? new Drawing.Icon(iconPath) : Drawing.SystemIcons.Application,
+                Text = "CampusRelay 教室端",
+                Visible = true,
+            };
+            var menu = new Forms.ContextMenuStrip();
+            menu.Items.Add("显示教室端", null, (_, _) => RestoreMainWindow());
+            menu.Items.Add("退出", null, (_, _) => ExitApplication());
+            _trayIcon.ContextMenuStrip = menu;
+            _trayIcon.DoubleClick += (_, _) => RestoreMainWindow();
+        }
+        catch (Exception) { _trayIcon = null; }
+    }
+
+    private void OnMainWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_allowExit) return;
+        e.Cancel = true;
+        Hide();
+        if (!_trayTipShown)
+        {
+            _trayTipShown = true;
+            _trayIcon?.ShowBalloonTip(2000, "CampusRelay", "教室端已在后台待机，有新通知时会直接弹窗。", Forms.ToolTipIcon.Info);
+        }
+    }
+
+    private void RestoreMainWindow()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    private async void ExitApplication()
+    {
+        if (_allowExit) return;
+        _allowExit = true;
+        if (_trayIcon is not null)
+        {
+            _trayIcon.Visible = false;
+            _trayIcon.Dispose();
+            _trayIcon = null;
+        }
+        await DisconnectAsync();
+        Close();
     }
 
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
