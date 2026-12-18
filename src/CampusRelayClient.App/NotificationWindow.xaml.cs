@@ -30,7 +30,7 @@ public partial class NotificationWindow : Window
         });
         TitleText.Text = string.IsNullOrWhiteSpace(message.Title) ? "新通知" : message.Title;
         BodyText.Text = message.Content;
-        var seconds = displayDuration?.TotalSeconds ?? (banner ? 6 : 8);
+        var seconds = displayDuration?.TotalSeconds ?? Math.Clamp(message.DurationSeconds, 5, 10);
         var durationText = $"{seconds:0.#} 秒";
         HintText.Text = banner ? $"{levelName} · {durationText}后自动关闭" : $"{levelName} · {durationText}后自动关闭 · 点击屏幕关闭";
         var opacity = Math.Clamp(opacityPercent >= 60 ? opacityPercent : (banner ? 75 : 65), 60, 95);

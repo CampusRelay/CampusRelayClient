@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace CampusRelayClient.App;
 
-public sealed record DeviceMessage(int MessageId, string? Title, string Content, string MessageType, string? CreatedAt);
+public sealed record DeviceMessage(int MessageId, string? Title, string Content, string MessageType, string? CreatedAt, int DurationSeconds = 5);
 public sealed record DeviceConfiguration(bool Configured, string? SchoolToken, string? SchoolName, string? SchoolAddress, int? ClassroomId, string? ClassroomName);
 public sealed record SchoolOption(string SetupToken, string Name, string Address)
 {
@@ -55,7 +55,8 @@ public sealed class DeviceMessageApi : IDisposable
                 item.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String ? title.GetString() : null,
                 item.GetProperty("content").GetString() ?? "",
                 item.TryGetProperty("message_type", out var type) ? type.GetString() ?? "text" : "text",
-                item.TryGetProperty("created_at", out var created) && created.ValueKind == JsonValueKind.String ? created.GetString() : null));
+                item.TryGetProperty("created_at", out var created) && created.ValueKind == JsonValueKind.String ? created.GetString() : null,
+                item.TryGetProperty("duration_seconds", out var duration) && duration.ValueKind == JsonValueKind.Number ? duration.GetInt32() : 5));
         }
         return result;
     }
