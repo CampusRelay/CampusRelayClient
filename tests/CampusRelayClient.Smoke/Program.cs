@@ -1,4 +1,13 @@
 using CampusRelayClient.App;
+using System.Reflection;
+
+if (args.Contains("--startup-check"))
+{
+    Console.WriteLine("STARTUP_ENABLED " + StartupRegistration.IsEnabled());
+    var build = typeof(StartupRegistration).GetMethod("BuildCommand", BindingFlags.NonPublic | BindingFlags.Static);
+    Console.WriteLine("STARTUP_COMMAND " + build?.Invoke(null, null));
+    return;
+}
 
 var uri = new Uri("ws://127.0.0.1:8000/devices/1/ws?serial_number=CR-DEMO-0001");
 var online = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

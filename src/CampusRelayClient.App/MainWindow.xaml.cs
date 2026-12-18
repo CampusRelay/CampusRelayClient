@@ -23,6 +23,8 @@ public partial class MainWindow : Window
         DeviceIdBox.Text = _settings.DeviceId;
         SerialNumberBox.Text = _settings.SerialNumber;
         SoundCheckBox.IsChecked = _settings.SoundEnabled;
+        AutoStartCheckBox.IsChecked = StartupRegistration.IsEnabled();
+        if (Environment.GetCommandLineArgs().Contains("--autostart")) Loaded += (_, _) => { if (_connection is null) ConnectButton_Click(this, new RoutedEventArgs()); };
         Closed += async (_, _) => await DisconnectAsync();
     }
 
@@ -94,6 +96,21 @@ public partial class MainWindow : Window
     {
         _settings.SoundEnabled = SoundCheckBox.IsChecked == true;
         _settings.Save();
+    }
+
+    private void AutoStartCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        var enabled = AutoStartCheckBox.IsChecked == true;
+        try
+        {
+            StartupRegistration.SetEnabled(enabled);
+            AppendLog(enabled ? "已开启开机启动（登录 Windows 后自动连接）" : "已关闭开机启动");
+        }
+        catch (Exception error)
+        {
+            AppendLog("设置开机启动失败：" + error.Message);
+            AutoStartCheckBox.IsChecked = StartupRegistration.IsEnabled();
+        }
     }
 
     private bool TryBuildUri(out Uri? uri, out string error)
