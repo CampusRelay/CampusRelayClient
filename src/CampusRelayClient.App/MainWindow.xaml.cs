@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private Forms.NotifyIcon? _trayIcon;
     private bool _allowExit;
     private bool _trayTipShown;
+    private bool _startupNoticeShown;
 
     public MainWindow()
     {
@@ -36,17 +37,22 @@ public partial class MainWindow : Window
         VolumeSlider.IsEnabled = _settings.SoundEnabled;
         VolumeLabel.Text = $"{Math.Round(VolumeSlider.Value * 100):0}%";
         VolumeSlider.ValueChanged += VolumeSlider_ValueChanged;
+        NormalOpacitySlider.Value = Math.Clamp(_settings.NotificationOpacityNormal, 60, 95);
+        OtherOpacitySlider.Value = Math.Clamp(_settings.NotificationOpacityOther, 60, 95);
+        NormalOpacityLabel.Text = $"{NormalOpacitySlider.Value:0}%";
+        OtherOpacityLabel.Text = $"{OtherOpacitySlider.Value:0}%";
+        NormalOpacitySlider.ValueChanged += NormalOpacitySlider_ValueChanged;
+        OtherOpacitySlider.ValueChanged += OtherOpacitySlider_ValueChanged;
         AutoStartCheckBox.IsChecked = StartupRegistration.IsEnabled();
         FadeAnimationCheckBox.IsChecked = _settings.FadeAnimationEnabled;
         Loaded += (_, _) =>
         {
-            if (_connection is null && int.TryParse(_settings.DeviceId, out var id) && id > 0 && !string.IsNullOrWhiteSpace(_settings.SerialNumber))
-                ConnectButton_Click(this, new RoutedEventArgs());
+            Hide();
+            if (_connection is null) ConnectButton_Click(this, new RoutedEventArgs());
         };
         Closing += OnMainWindowClosing;
         Closed += (_, _) => { _trayIcon?.Dispose(); _trayIcon = null; };
         InitializeTrayIcon();
-        if (Environment.GetCommandLineArgs().Contains("--autostart")) Loaded += (_, _) => Hide();
     }
 
     private void InitializeTrayIcon()
@@ -65,6 +71,7 @@ public partial class MainWindow : Window
             menu.Items.Add("退出", null, (_, _) => ExitApplication());
             _trayIcon.ContextMenuStrip = menu;
             _trayIcon.DoubleClick += (_, _) => RestoreMainWindow();
+            _trayIcon.BalloonTipClicked += (_, _) => RestoreMainWindow();
         }
         catch (Exception) { _trayIcon = null; }
     }
@@ -211,6 +218,20 @@ public partial class MainWindow : Window
         _settings.Save();
     }
 
+    private void NormalOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        _settings.NotificationOpacityNormal = (int)Math.Round(e.NewValue);
+        NormalOpacityLabel.Text = $"{_settings.NotificationOpacityNormal}%";
+        _settings.Save();
+    }
+
+    private void OtherOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        _settings.NotificationOpacityOther = (int)Math.Round(e.NewValue);
+        OtherOpacityLabel.Text = $"{_settings.NotificationOpacityOther}%";
+        _settings.Save();
+    }
+
     private void AutoStartCheckBox_Click(object sender, RoutedEventArgs e)
     {
         var enabled = AutoStartCheckBox.IsChecked == true;
@@ -295,7 +316,7 @@ public partial class MainWindow : Window
         {
             var schools = await api.GetSchoolsAsync(ct);
             var config = await api.GetConfigurationAsync(ct);
-            Dispatcher.Invoke(() => { SchoolSelectBox.ItemsSource = schools; ApplyConfiguration(config); });
+            Dispatcher.Invoke(() => { SchoolSelectBox.ItemsSource = schools; ApplyConfiguration(config); ShowStartupNotification(config); });
         }
         catch (OperationCanceledException) { }
         catch (Exception error)
@@ -317,16 +338,29 @@ public partial class MainWindow : Window
         _settings.SchoolName = config.SchoolName ?? "";
         _settings.SchoolAddress = config.SchoolAddress ?? "";
         _settings.Save();
-        if (config.SchoolId is int schoolId && SchoolSelectBox.ItemsSource is IEnumerable<SchoolOption> schools)
+        if (config.SchoolToken is { Length: > 0 } token && SchoolSelectBox.ItemsSource is IEnumerable<SchoolOption> schools)
         {
             foreach (var option in schools)
             {
-                if (option.Id != schoolId) continue;
+                if (option.SetupToken != token) continue;
                 SchoolSelectBox.SelectedItem = option;
                 break;
             }
         }
+        var trayText = $"CampusRelay · {config.SchoolName} · {config.ClassroomName}";
+        if (_trayIcon is not null) _trayIcon.Text = trayText.Length > 63 ? trayText[..63] : trayText;
         ConfigStatusText.Text = $"已生效：{config.SchoolName} · {config.ClassroomName}";
+    }
+
+    private void ShowStartupNotification(DeviceConfiguration config)
+    {
+        if (_startupNoticeShown) return;
+        _startupNoticeShown = true;
+        if (_trayIcon is null) return;
+        if (config.Configured && !string.IsNullOrWhiteSpace(config.SchoolName))
+            _trayIcon.ShowBalloonTip(6000, "CampusRelay已启动", $"当前学校：{config.SchoolName}\n当前班级：{config.ClassroomName}", Forms.ToolTipIcon.Info);
+        else
+            _trayIcon.ShowBalloonTip(6000, "CampusRelay已启动", "当前尚未配置学校，请打开应用界面进行首次配置", Forms.ToolTipIcon.Info);
     }
 
     private async void SaveClassConfigButton_Click(object sender, RoutedEventArgs e)
@@ -342,7 +376,7 @@ public partial class MainWindow : Window
         ConfigStatusText.Text = "正在核对学校密码并提交…";
         try
         {
-            var config = await api.SaveConfigurationAsync(school.Id, password, className, _messagePollCts?.Token ?? CancellationToken.None);
+            var config = await api.SaveConfigurationAsync(school.SetupToken, password, className, _messagePollCts?.Token ?? CancellationToken.None);
             ApplyConfiguration(config);
             SchoolPasswordBox.Password = "";
             AppendLog($"班级配置已提交：{config.SchoolName} · {config.ClassroomName}");
@@ -366,7 +400,7 @@ public partial class MainWindow : Window
         var title = TestTitleBox.Text.Trim();
         try
         {
-            var window = new NotificationWindow(new DeviceMessage(0, title.Length == 0 ? null : title, content, level, null), TimeSpan.FromSeconds(3), _settings.FadeAnimationEnabled);
+            var window = new NotificationWindow(new DeviceMessage(0, title.Length == 0 ? null : title, content, level, null), TimeSpan.FromSeconds(3), _settings.FadeAnimationEnabled, level == "text" ? _settings.NotificationOpacityNormal : _settings.NotificationOpacityOther);
             window.Show();
             if (_settings.SoundEnabled) NotificationSound.Play(_settings.SoundVolume);
             TestStatusText.Text = "已播放测试通知，仅显示 3 秒。";
@@ -378,7 +412,8 @@ public partial class MainWindow : Window
     {
         MessageTitle.Text = string.IsNullOrWhiteSpace(message.Title) ? "新通知" : message.Title;
         MessageBody.Text = message.Content;
-        MessagePanel.Background = new SolidColorBrush(Color.FromArgb(message.MessageType == "text" ? (byte)0xBF : (byte)0xA6, 30, 46, 82));
+        var messageOpacity = message.MessageType == "text" ? _settings.NotificationOpacityNormal : _settings.NotificationOpacityOther;
+        MessagePanel.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(Math.Clamp(messageOpacity, 60, 95) * 2.55), 30, 46, 82));
         MessagePanel.Visibility = Visibility.Visible;
         MessageEmptyText.Visibility = Visibility.Collapsed;
         AppendLog($"收到消息 #{message.MessageId}：{(message.Title ?? "无标题")}");
@@ -397,7 +432,7 @@ public partial class MainWindow : Window
         var next = _notificationQueue.Dequeue();
         try
         {
-            var window = new NotificationWindow(next, displayDuration: null, fadeAnimation: _settings.FadeAnimationEnabled);
+            var window = new NotificationWindow(next, displayDuration: null, fadeAnimation: _settings.FadeAnimationEnabled, next.MessageType == "text" ? _settings.NotificationOpacityNormal : _settings.NotificationOpacityOther);
             _notificationWindow = window;
             window.Closed += (_, _) => { _notificationWindow = null; ShowNextNotification(); };
             window.Show();

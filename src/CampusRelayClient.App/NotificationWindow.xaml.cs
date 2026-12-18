@@ -14,7 +14,7 @@ public partial class NotificationWindow : Window
     private readonly bool _fadeAnimation;
     private bool _closing;
 
-    public NotificationWindow(DeviceMessage message, TimeSpan? displayDuration = null, bool fadeAnimation = true)
+    public NotificationWindow(DeviceMessage message, TimeSpan? displayDuration = null, bool fadeAnimation = true, int opacityPercent = -1)
     {
         _fadeAnimation = fadeAnimation;
         InitializeComponent();
@@ -33,7 +33,8 @@ public partial class NotificationWindow : Window
         var seconds = displayDuration?.TotalSeconds ?? (banner ? 6 : 8);
         var durationText = $"{seconds:0.#} 秒";
         HintText.Text = banner ? $"{levelName} · {durationText}后自动关闭" : $"{levelName} · {durationText}后自动关闭 · 点击屏幕关闭";
-        Card.Background = new SolidColorBrush(Color.FromArgb(banner ? (byte)0xBF : (byte)0xA6, 255, 255, 255));
+        var opacity = Math.Clamp(opacityPercent >= 60 ? opacityPercent : (banner ? 75 : 65), 60, 95);
+        Card.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(opacity * 2.55), 255, 255, 255));
         if (banner) ConfigureBanner();
         else ConfigureFullScreen();
 

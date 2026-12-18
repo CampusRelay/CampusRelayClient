@@ -15,6 +15,8 @@ public sealed class ClientSettings
     public string SchoolAddress { get; set; } = "";
     public string ClassName { get; set; } = "";
     public bool FadeAnimationEnabled { get; set; } = true;
+    public int NotificationOpacityNormal { get; set; } = 75;
+    public int NotificationOpacityOther { get; set; } = 65;
 
     public static string SettingsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),

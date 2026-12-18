@@ -54,16 +54,16 @@ if (args.Contains("--config-check"))
     var chosen = schools.FirstOrDefault(school => school.Name == "滨江实验中学") ?? schools.First();
     try
     {
-        await configApi.SaveConfigurationAsync(chosen.Id, "wrong-password", "密码校验测试班");
+        await configApi.SaveConfigurationAsync(chosen.SetupToken, "wrong-password", "密码校验测试班");
         Console.WriteLine("PASSWORD_GUARD_FAILED");
     }
     catch (InvalidOperationException error) { Console.WriteLine("PASSWORD_REJECTED " + error.Message); }
-    var saved = await configApi.SaveConfigurationAsync(chosen.Id, chosen.Id.ToString(), "客户端配置验收班");
+    var saved = await configApi.SaveConfigurationAsync(chosen.SetupToken, "3", "客户端配置验收班");
     Console.WriteLine($"CONFIG_SAVED school={saved.SchoolName} address={saved.SchoolAddress} class={saved.ClassroomName} classId={saved.ClassroomId}");
-    var again = await configApi.SaveConfigurationAsync(chosen.Id, chosen.Id.ToString(), "客户端配置验收班");
+    var again = await configApi.SaveConfigurationAsync(chosen.SetupToken, "3", "客户端配置验收班");
     Console.WriteLine($"CONFIG_IDEMPOTENT classId={again.ClassroomId} same={again.ClassroomId == saved.ClassroomId}");
     var readBack = await configApi.GetConfigurationAsync();
-    Console.WriteLine($"CONFIG_READBACK configured={readBack.Configured} schoolId={readBack.SchoolId} class={readBack.ClassroomName}");
+    Console.WriteLine($"CONFIG_READBACK configured={readBack.Configured} school={readBack.SchoolName} token={readBack.SchoolToken is { Length: > 0 }} class={readBack.ClassroomName}");
     return;
 }
 

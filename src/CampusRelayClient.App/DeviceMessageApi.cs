@@ -5,10 +5,10 @@ using System.Text.Json;
 namespace CampusRelayClient.App;
 
 public sealed record DeviceMessage(int MessageId, string? Title, string Content, string MessageType, string? CreatedAt);
-public sealed record DeviceConfiguration(bool Configured, int? SchoolId, string? SchoolName, string? SchoolAddress, int? ClassroomId, string? ClassroomName);
-public sealed record SchoolOption(int Id, string Name, string Address)
+public sealed record DeviceConfiguration(bool Configured, string? SchoolToken, string? SchoolName, string? SchoolAddress, int? ClassroomId, string? ClassroomName);
+public sealed record SchoolOption(string SetupToken, string Name, string Address)
 {
-    public string Display => string.IsNullOrWhiteSpace(Address) ? $"{Name} · 学校ID {Id}" : $"{Name} · {Address} · 学校ID {Id}";
+    public string Display => string.IsNullOrWhiteSpace(Address) ? Name : $"{Name} · {Address}";
 }
 public sealed record ProvisionedDevice(int DeviceId, string SerialNumber, string Name);
 
@@ -76,7 +76,7 @@ public sealed class DeviceMessageApi : IDisposable
         foreach (var item in document.RootElement.GetProperty("schools").EnumerateArray())
         {
             result.Add(new SchoolOption(
-                item.GetProperty("id").GetInt32(),
+                item.GetProperty("setup_token").GetString() ?? "",
                 item.TryGetProperty("name", out var name) ? name.GetString() ?? "" : "",
                 item.TryGetProperty("address", out var address) && address.ValueKind == JsonValueKind.String ? address.GetString() ?? "" : ""));
         }
@@ -90,9 +90,9 @@ public sealed class DeviceMessageApi : IDisposable
         return await ParseConfigurationAsync(response, ct);
     }
 
-    public async Task<DeviceConfiguration> SaveConfigurationAsync(int schoolId, string password, string className, CancellationToken ct = default)
+    public async Task<DeviceConfiguration> SaveConfigurationAsync(string setupToken, string password, string className, CancellationToken ct = default)
     {
-        using var content = new StringContent(JsonSerializer.Serialize(new { school_id = schoolId, password, class_name = className }), Encoding.UTF8, "application/json");
+        using var content = new StringContent(JsonSerializer.Serialize(new { setup_token = setupToken, password, class_name = className }), Encoding.UTF8, "application/json");
         using var response = await _http.PutAsync($"devices/{_deviceId}/configuration?{Query}", content, ct);
         await EnsureSuccessAsync(response, ct);
         return await ParseConfigurationAsync(response, ct);
@@ -116,12 +116,12 @@ public sealed class DeviceMessageApi : IDisposable
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
         var root = document.RootElement;
-        int? schoolId = root.TryGetProperty("school_id", out var school) && school.ValueKind == JsonValueKind.Number ? school.GetInt32() : null;
+        string? schoolToken = root.TryGetProperty("school_token", out var school) && school.ValueKind == JsonValueKind.String ? school.GetString() : null;
         int? classroomId = root.TryGetProperty("classroom_id", out var classroom) && classroom.ValueKind == JsonValueKind.Number ? classroom.GetInt32() : null;
         string? schoolName = root.TryGetProperty("school_name", out var sn) && sn.ValueKind == JsonValueKind.String ? sn.GetString() : null;
         string? schoolAddress = root.TryGetProperty("school_address", out var sa) && sa.ValueKind == JsonValueKind.String ? sa.GetString() : null;
         string? classroomName = root.TryGetProperty("classroom_name", out var cn) && cn.ValueKind == JsonValueKind.String ? cn.GetString() : null;
-        return new DeviceConfiguration(root.GetProperty("configured").GetBoolean(), schoolId, schoolName, schoolAddress, classroomId, classroomName);
+        return new DeviceConfiguration(root.GetProperty("configured").GetBoolean(), schoolToken, schoolName, schoolAddress, classroomId, classroomName);
     }
 
     public void Dispose() => _http.Dispose();
