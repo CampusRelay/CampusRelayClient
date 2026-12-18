@@ -1,0 +1,15 @@
+using CampusRelayClient.App;
+
+var uri = new Uri("ws://127.0.0.1:8000/devices/1/ws?serial_number=CR-DEMO-0001");
+var online = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+var pong = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+await using var connection = new DeviceConnection(uri, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2));
+connection.OnlineChanged += value => { if (value) online.TrySetResult(true); };
+connection.TextReceived += text => { Console.WriteLine("RECV " + text); if (text.Contains("\"pong\"")) pong.TrySetResult(true); };
+connection.Start();
+await online.Task.WaitAsync(TimeSpan.FromSeconds(5));
+await pong.Task.WaitAsync(TimeSpan.FromSeconds(4));
+Console.WriteLine("SMOKE_OK connected_and_pong");
+await Task.Delay(TimeSpan.FromSeconds(6));
+await connection.DisposeAsync();
+Console.WriteLine("SMOKE_OK disposed");

@@ -2,7 +2,7 @@
 
 CampusRelay 的教室端客户端。
 
-> **当前状态：仓库初始化。** 除 GPL-3.0 许可证与这份说明外尚无代码，客户端尚未开始实现，技术栈与目标平台待定。
+> **当前状态：WPF 客户端骨架（WIP）。** 已有配置窗口、服务器地址/设备 ID/序列号输入、WebSocket 连接、25 秒心跳、指数退避重连和在线状态显示。
 
 ## 它要解决什么
 
@@ -28,9 +28,22 @@ CampusRelay 把通知从管理端送到每间教室的屏幕。Client 运行在�
 
 接口实现见 [CampusRelayServer](https://github.com/CampusRelay/CampusRelayServer)，本地启动后可访问 `/docs` 查看完整定义。
 
-## 技术选型
+## 开发与运行
 
-尚未确定。首个设计 Issue 将讨论目标平台（Android / Windows / Linux kiosk / Web kiosk）、离线策略与自动更新方式。
+当前客户端为 Windows WPF（.NET 8）。需要 .NET 8 SDK：
+
+```powershell
+dotnet build src\CampusRelayClient.App\CampusRelayClient.App.csproj
+dotnet run --project src\CampusRelayClient.App\CampusRelayClient.App.csproj
+```
+
+首次打开填写服务器地址、网页上登记的设备 ID 和序列号，点击“连接设备”。连接状态、心跳和日志会显示在窗口中。配置保存到 `%AppData%\CampusRelay\client-settings.json`。
+
+## 当前限制
+
+- 尚未实现消息展示、ACK 回传和开机启动；目前仅完成在线状态与连接基础。
+- 自动重连退避为 1、2、4…最多 30 秒；心跳间隔 25 秒。
+- 在线状态目前依赖后端单进程内存；多 worker 部署需要改为共享存储心跳。
 
 ## 参与
 

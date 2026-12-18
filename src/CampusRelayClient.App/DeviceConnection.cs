@@ -13,6 +13,7 @@ public sealed class DeviceConnection : IAsyncDisposable
     private readonly CancellationTokenSource _cts = new();
     private ClientWebSocket? _socket;
     private Task? _loop;
+    private bool _disposed;
 
     public bool IsOnline { get; private set; }
     public event Action<bool>? OnlineChanged;
@@ -108,6 +109,8 @@ public sealed class DeviceConnection : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (_disposed) return;
+        _disposed = true;
         _cts.Cancel();
         if (_socket is { State: WebSocketState.Open })
         {

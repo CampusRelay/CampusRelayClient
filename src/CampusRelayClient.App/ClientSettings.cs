@@ -1,0 +1,36 @@
+using System.IO;
+using System.Text.Json;
+
+namespace CampusRelayClient.App;
+
+public sealed class ClientSettings
+{
+    public string ServerUrl { get; set; } = "https://cr.orlyn.top";
+    public string DeviceId { get; set; } = "";
+    public string SerialNumber { get; set; } = "";
+
+    public static string SettingsPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "CampusRelay", "client-settings.json");
+
+    public static ClientSettings Load()
+    {
+        try
+        {
+            if (File.Exists(SettingsPath))
+                return JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(SettingsPath)) ?? new ClientSettings();
+        }
+        catch (Exception) { /* 配置文件损坏时回退到默认值 */ }
+        return new ClientSettings();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch (Exception) { /* 本轮先不因配置写入失败阻止连接 */ }
+    }
+}
