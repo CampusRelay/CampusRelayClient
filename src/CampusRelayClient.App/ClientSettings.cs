@@ -13,6 +13,7 @@ public sealed class ClientSettings
     public string SchoolName { get; set; } = "";
     public string SchoolAddress { get; set; } = "";
     public string ClassName { get; set; } = "";
+    public bool FadeAnimationEnabled { get; set; } = true;
 
     public static string SettingsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),

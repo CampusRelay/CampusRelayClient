@@ -89,7 +89,7 @@
                         <StackPanel>
                             <TextBlock Text="最新通知" Style="{StaticResource SectionTitle}" />
                             <TextBlock x:Name="MessageEmptyText" Margin="0,12,0,4" Foreground="#7C8BA1" FontSize="14" Text="还没有收到新的通知。连接教室设备后，收到的消息会显示在这里。" TextWrapping="Wrap" />
-                            <Border x:Name="MessagePanel" Margin="0,14,0,0" Padding="20" CornerRadius="12" Background="#1E2E52" Visibility="Collapsed">
+                            <Border x:Name="MessagePanel" Margin="0,14,0,0" Padding="20" CornerRadius="12" Background="#CC1E2E52" Visibility="Collapsed">
                                 <StackPanel>
                                     <TextBlock x:Name="MessageTitle" Foreground="White" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" />
                                     <TextBlock x:Name="MessageBody" Margin="0,9,0,0" Foreground="#E5EEFF" FontSize="18" LineHeight="29" TextWrapping="Wrap" />
@@ -114,16 +114,12 @@
                         <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                             <StackPanel>
                                 <TextBlock Text="服务器连接" Style="{StaticResource SectionTitle}" />
-                                <TextBlock Margin="0,5,0,0" Foreground="#7C8BA1" Text="第一次使用请填写网页上登记的设备 ID 与序列号；填写后启动会自动连接。" TextWrapping="Wrap" />
+                                <TextBlock Margin="0,5,0,0" Foreground="#7C8BA1" Text="只需填写服务器地址；设备身份由服务器自动生成并保存在本机，无需填写或管理设备 ID 和序列号。保存后会记住配置并在启动时自动连接。" TextWrapping="Wrap" />
                                 <Grid Margin="0,14,0,0">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="125" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" Grid.Column="0" Text="服务器地址" Style="{StaticResource FieldLabel}" />
-                                    <TextBox x:Name="ServerUrlBox" Grid.Row="0" Grid.Column="1" Style="{StaticResource Input}" Margin="0,0,0,9" />
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="设备 ID" Style="{StaticResource FieldLabel}" />
-                                    <TextBox x:Name="DeviceIdBox" Grid.Row="1" Grid.Column="1" Style="{StaticResource Input}" Margin="0,0,0,9" />
-                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="设备序列号" Style="{StaticResource FieldLabel}" />
-                                    <TextBox x:Name="SerialNumberBox" Grid.Row="2" Grid.Column="1" Style="{StaticResource Input}" />
+                                    <TextBox x:Name="ServerUrlBox" Grid.Row="0" Grid.Column="1" Style="{StaticResource Input}" MaxLength="300" />
                                 </Grid>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
                                     <Button x:Name="ConnectButton" Content="连接设备" Click="ConnectButton_Click" />
@@ -135,14 +131,14 @@
                         <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                             <StackPanel>
                                 <TextBlock Text="教室配置" Style="{StaticResource SectionTitle}" />
-                                <TextBlock Margin="0,5,0,0" Foreground="#7C8BA1" Text="连接服务器后填写学校（名称或注册码）、学校地址与班级名称。同名学校请填写地址区分。提交后会自动添加到对应学校的班级列表；更改后再次提交即可重新绑定。" TextWrapping="Wrap" />
+                                <TextBlock Margin="0,5,0,0" Foreground="#7C8BA1" Text="学校列表从服务器拉取并显示学校名称、地址和学校 ID。选择学校后输入学校密码（即学校 ID）核对，再填写班级名称提交；服务器会把班级加入所选学校并绑定本设备。" TextWrapping="Wrap" />
                                 <Grid Margin="0,14,0,0">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="125" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" Grid.Column="0" Text="学校" Style="{StaticResource FieldLabel}" />
-                                    <TextBox x:Name="SchoolNameBox" Grid.Row="0" Grid.Column="1" Style="{StaticResource Input}" Margin="0,0,0,9" MaxLength="150" />
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="学校地址" Style="{StaticResource FieldLabel}" />
-                                    <TextBox x:Name="SchoolAddressBox" Grid.Row="1" Grid.Column="1" Style="{StaticResource Input}" Margin="0,0,0,9" MaxLength="100" />
+                                    <ComboBox x:Name="SchoolSelectBox" Grid.Row="0" Grid.Column="1" DisplayMemberPath="Display" Margin="0,0,0,9" Padding="8,5" />
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="学校密码" Style="{StaticResource FieldLabel}" />
+                                    <PasswordBox x:Name="SchoolPasswordBox" Grid.Row="1" Grid.Column="1" Padding="10,7" FontSize="14" BorderBrush="#CFDAEA" MaxLength="150" />
                                     <TextBlock Grid.Row="2" Grid.Column="0" Text="班级名称（唯一）" Style="{StaticResource FieldLabel}" />
                                     <TextBox x:Name="ClassNameBox" Grid.Row="2" Grid.Column="1" Style="{StaticResource Input}" MaxLength="100" />
                                 </Grid>
@@ -161,6 +157,7 @@
                                     <Slider x:Name="VolumeSlider" Width="100" Margin="12,0,6,0" Minimum="0.2" Maximum="1" SmallChange="0.1" LargeChange="0.2" VerticalAlignment="Center" />
                                     <TextBlock x:Name="VolumeLabel" Width="36" VerticalAlignment="Center" Foreground="#75859C" FontSize="12" />
                                     <CheckBox x:Name="AutoStartCheckBox" Content="开机启动" Margin="24,0,0,0" VerticalAlignment="Center" Click="AutoStartCheckBox_Click" />
+                                    <CheckBox x:Name="FadeAnimationCheckBox" Content="渐显渐隐动画" Margin="24,0,0,0" VerticalAlignment="Center" Click="FadeAnimationCheckBox_Click" />
                                 </StackPanel>
                             </StackPanel>
                         </Border>

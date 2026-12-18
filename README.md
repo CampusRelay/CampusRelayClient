@@ -37,7 +37,7 @@ dotnet build src\CampusRelayClient.App\CampusRelayClient.App.csproj
 dotnet run --project src\CampusRelayClient.App\CampusRelayClient.App.csproj
 ```
 
-首次打开填写服务器地址、网页上登记的设备 ID 和序列号，点击“连接设备”。连接状态、心跳和日志会显示在窗口中。配置保存到 `%AppData%\CampusRelay\client-settings.json`。
+首次打开只需填写服务器地址并点击“连接设备”；设备 ID 和序列号由服务器自动生成并保存在本机内部配置中，界面不再要求填写。连接状态、心跳和日志会显示在窗口中。配置保存到 `%AppData%\CampusRelay\client-settings.json`。
 
 ## 当前限制
 
@@ -47,7 +47,8 @@ dotnet run --project src\CampusRelayClient.App\CampusRelayClient.App.csproj
 - 窗口底部“提示音”复选框可关闭/开启提示音，设置持久化到配置文件。
 - 设置页“开机启动”复选框写入当前用户 Run 注册表项（无需管理员权限）；保存过设备信息时启动后自动连接。
 - 通知等级：`text` 普通通知为屏幕顶部 6 秒横幅（不压暗整屏），`notice` 重要通知和 `reminder` 紧急通知为 8 秒全屏大卡片。
-- 设置页可手动填写学校（名称或注册码）、学校地址和班级名称并提交；服务端按学校创建/复用班级并自动把本设备绑定到该班，网页端班级列表只读可查。
+- 设置页从服务器拉取全部学校（显示名称、地址和学校 ID）；选择学校后输入学校密码（即学校 ID；也接受学校注册码）核对，再填写班级名称提交。服务端创建/复用班级并自动把本设备绑定到该班，网页端班级列表只读可查。
+- 通知窗口支持渐显渐隐动画（设置页“渐显渐隐动画”开关控制）；通知卡片使用半透明白色背景与深色半透明信息面板。
 - 设置页“通知测试”可自定义通知等级、标题和内容，在本机预览且固定 3 秒后关闭，不提交服务器。
 - 提示音音量可在窗口底部滑块调节（20%–100%），与提示音开关一起保存到配置文件。
 - 已提供 Windows x64 自包含文件夹版发布产物，打包为 `CampusRelayClient-win-x64.zip`（约 66.8 MB），目标机不需要安装 .NET；当前未做代码签名，可能触发 Windows SmartScreen 提示。
@@ -76,4 +77,4 @@ dotnet run --project src\CampusRelayClient.App\CampusRelayClient.App.csproj
 dotnet publish src\CampusRelayClient.App\CampusRelayClient.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o dist\win-x64-portable
 ```
 
-把 `dist\win-x64-portable` 整个文件夹（含 `CampusRelayClient.App.exe` 与 `Assets\notification.wav`）打成 ZIP 发布；无需单文件自解压，也不要求目标机安装 .NET 8。首次运行在“设置”填写服务器地址、设备 ID、序列号并连接，再填写学校（同名学校用学校地址/注册码区分）和班级名称提交。保存后下次启动会自动连接。
+把 `dist\win-x64-portable` 整个文件夹（含 `CampusRelayClient.App.exe` 与 `Assets\notification.wav`）打成 ZIP 发布；无需单文件自解压，也不要求目标机安装 .NET 8。首次运行只需在“设置”填写服务器地址并连接，设备身份由服务器自动生成；随后从列表选择学校、输入学校密码（学校 ID）和班级名称提交。保存后下次启动会自动连接。

@@ -37,13 +37,26 @@ if (args.Contains("--startup-check"))
 
 if (args.Contains("--config-check"))
 {
-    using var configApi = new DeviceMessageApi(new Uri("http://127.0.0.1:8000"), 1, "CR-DEMO-0001");
-    var before = await configApi.GetConfigurationAsync();
-    Console.WriteLine($"CONFIG_BEFORE configured={before.Configured} school={before.SchoolName} class={before.ClassroomName}");
-    var saved = await configApi.SaveConfigurationAsync("滨江实验中学", "客户端配置验收班", null);
+    var server = new Uri("http://127.0.0.1:8000");
+    var provisioned = await DeviceMessageApi.ProvisionAsync(server);
+    Console.WriteLine($"PROVISIONED id={provisioned.DeviceId} serialPrefix={provisioned.SerialNumber[..5]} name={provisioned.Name}");
+    using var configApi = new DeviceMessageApi(server, provisioned.DeviceId, provisioned.SerialNumber);
+    var schools = await configApi.GetSchoolsAsync();
+    Console.WriteLine($"SCHOOLS count={schools.Count} first={schools.FirstOrDefault()?.Display}");
+    Console.WriteLine("ADDRESSES " + string.Join(" | ", schools.Select(school => $"{school.Name} @ {school.Address}")));
+    var chosen = schools.FirstOrDefault(school => school.Name == "滨江实验中学") ?? schools.First();
+    try
+    {
+        await configApi.SaveConfigurationAsync(chosen.Id, "wrong-password", "密码校验测试班");
+        Console.WriteLine("PASSWORD_GUARD_FAILED");
+    }
+    catch (InvalidOperationException error) { Console.WriteLine("PASSWORD_REJECTED " + error.Message); }
+    var saved = await configApi.SaveConfigurationAsync(chosen.Id, chosen.Id.ToString(), "客户端配置验收班");
     Console.WriteLine($"CONFIG_SAVED school={saved.SchoolName} address={saved.SchoolAddress} class={saved.ClassroomName} classId={saved.ClassroomId}");
-    var again = await configApi.SaveConfigurationAsync("滨江实验中学", "客户端配置验收班", null);
+    var again = await configApi.SaveConfigurationAsync(chosen.Id, chosen.Id.ToString(), "客户端配置验收班");
     Console.WriteLine($"CONFIG_IDEMPOTENT classId={again.ClassroomId} same={again.ClassroomId == saved.ClassroomId}");
+    var readBack = await configApi.GetConfigurationAsync();
+    Console.WriteLine($"CONFIG_READBACK configured={readBack.Configured} schoolId={readBack.SchoolId} class={readBack.ClassroomName}");
     return;
 }
 

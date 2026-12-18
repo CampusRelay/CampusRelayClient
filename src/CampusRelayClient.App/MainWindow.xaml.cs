@@ -21,10 +21,6 @@ public partial class MainWindow : Window
         _settings = ClientSettings.Load();
         InitializeComponent();
         ServerUrlBox.Text = _settings.ServerUrl;
-        DeviceIdBox.Text = _settings.DeviceId;
-        SerialNumberBox.Text = _settings.SerialNumber;
-        SchoolNameBox.Text = _settings.SchoolName;
-        SchoolAddressBox.Text = _settings.SchoolAddress;
         ClassNameBox.Text = _settings.ClassName;
         SoundCheckBox.IsChecked = _settings.SoundEnabled;
         VolumeSlider.Value = Math.Clamp(_settings.SoundVolume, 0.2, 1.0);
@@ -32,9 +28,10 @@ public partial class MainWindow : Window
         VolumeLabel.Text = $"{Math.Round(VolumeSlider.Value * 100):0}%";
         VolumeSlider.ValueChanged += VolumeSlider_ValueChanged;
         AutoStartCheckBox.IsChecked = StartupRegistration.IsEnabled();
+        FadeAnimationCheckBox.IsChecked = _settings.FadeAnimationEnabled;
         Loaded += (_, _) =>
         {
-            if (_connection is null && int.TryParse(DeviceIdBox.Text.Trim(), out var id) && id > 0 && !string.IsNullOrWhiteSpace(SerialNumberBox.Text))
+            if (_connection is null && int.TryParse(_settings.DeviceId, out var id) && id > 0 && !string.IsNullOrWhiteSpace(_settings.SerialNumber))
                 ConnectButton_Click(this, new RoutedEventArgs());
         };
         Closed += async (_, _) => await DisconnectAsync();
@@ -43,32 +40,54 @@ public partial class MainWindow : Window
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
     {
         if (_connection is not null) return;
-        if (!TryBuildUri(out var uri, out var error))
+        var serverText = ServerUrlBox.Text.Trim();
+        if (!Uri.TryCreate(serverText, UriKind.Absolute, out var server)
+            || (server.Scheme != Uri.UriSchemeHttp && server.Scheme != Uri.UriSchemeHttps))
         {
-            AppendLog(error);
+            AppendLog("服务器地址必须是以 http:// 或 https:// 开头的完整地址");
             return;
         }
+        _settings.ServerUrl = serverText;
+        _settings.Save();
+        if (!int.TryParse(_settings.DeviceId, out var deviceId) || deviceId <= 0 || string.IsNullOrWhiteSpace(_settings.SerialNumber))
+        {
+            ConnectButton.IsEnabled = false;
+            try
+            {
+                AppendLog("正在由服务器自动生成设备身份…");
+                var provisioned = await DeviceMessageApi.ProvisionAsync(server);
+                deviceId = provisioned.DeviceId;
+                _settings.DeviceId = deviceId.ToString();
+                _settings.SerialNumber = provisioned.SerialNumber;
+                AppendLog($"设备身份已自动生成：{provisioned.Name}");
+            }
+            catch (Exception error)
+            {
+                ConnectButton.IsEnabled = true;
+                AppendLog("自动注册设备失败：" + error.Message);
+                return;
+            }
+            if (_connection is not null) return;
+        }
 
-        _settings.ServerUrl = ServerUrlBox.Text.Trim();
-        _settings.DeviceId = DeviceIdBox.Text.Trim();
-        _settings.SerialNumber = SerialNumberBox.Text.Trim();
         _settings.SoundEnabled = SoundCheckBox.IsChecked == true;
         _settings.SoundVolume = VolumeSlider.Value;
         _settings.Save();
-
-        var connection = new DeviceConnection(uri!, TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(30));
+        var scheme = server.Scheme == Uri.UriSchemeHttps ? "wss" : "ws";
+        var path = server.AbsolutePath.TrimEnd('/');
+        var uri = new Uri($"{scheme}://{server.Authority}{path}/devices/{deviceId}/ws?serial_number={Uri.EscapeDataString(_settings.SerialNumber)}");
+        var connection = new DeviceConnection(uri, TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(30));
         connection.OnlineChanged += OnOnlineChanged;
         connection.TextReceived += OnTextReceived;
-        _messageApi = new DeviceMessageApi(new Uri(ServerUrlBox.Text.Trim()), int.Parse(DeviceIdBox.Text.Trim()), SerialNumberBox.Text.Trim());
+        _messageApi = new DeviceMessageApi(server, deviceId, _settings.SerialNumber);
         _shownAwaitingAck.Clear();
         _messagePollCts = new CancellationTokenSource();
         _messagePollTask = RunMessagePollingAsync(_messagePollCts.Token);
         _connection = connection;
         ConnectButton.IsEnabled = false;
         DisconnectButton.IsEnabled = true;
-        AppendLog($"正在连接 {uri!.GetLeftPart(UriPartial.Authority)} …");
+        AppendLog($"正在连接 {server.Authority} …");
         connection.Start();
-        await Task.CompletedTask;
     }
 
     private async void DisconnectButton_Click(object sender, RoutedEventArgs e)
@@ -134,33 +153,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private bool TryBuildUri(out Uri? uri, out string error)
-    {
-        uri = null;
-        error = "";
-        if (!Uri.TryCreate(ServerUrlBox.Text.Trim(), UriKind.Absolute, out var server)
-            || (server.Scheme != Uri.UriSchemeHttp && server.Scheme != Uri.UriSchemeHttps))
-        {
-            error = "服务器地址必须是以 http:// 或 https:// 开头的完整地址";
-            return false;
-        }
-        if (!int.TryParse(DeviceIdBox.Text.Trim(), out var deviceId) || deviceId <= 0)
-        {
-            error = "设备 ID 必须是正整数";
-            return false;
-        }
-        var serial = SerialNumberBox.Text.Trim();
-        if (serial.Length == 0)
-        {
-            error = "请输入设备序列号";
-            return false;
-        }
-        var scheme = server.Scheme == Uri.UriSchemeHttps ? "wss" : "ws";
-        var path = server.AbsolutePath.TrimEnd('/');
-        uri = new Uri($"{scheme}://{server.Authority}{path}/devices/{deviceId}/ws?serial_number={Uri.EscapeDataString(serial)}");
-        return true;
-    }
-
     private void OnOnlineChanged(bool online)
     {
         Dispatcher.Invoke(() =>
@@ -170,7 +162,7 @@ public partial class MainWindow : Window
             if (online)
             {
                 _ = ProcessPendingMessagesAsync(_messagePollCts?.Token ?? CancellationToken.None);
-                _ = LoadDeviceConfigurationAsync();
+                _ = LoadDeviceSetupAsync();
             }
         });
     }
@@ -221,29 +213,46 @@ public partial class MainWindow : Window
         finally { _messageGate.Release(); }
     }
 
-    private async Task LoadDeviceConfigurationAsync()
+    private async Task LoadDeviceSetupAsync()
     {
         var api = _messageApi;
         if (api is null) return;
+        var ct = _messagePollCts?.Token ?? CancellationToken.None;
         try
         {
-            var config = await api.GetConfigurationAsync(_messagePollCts?.Token ?? CancellationToken.None);
-            ApplyConfiguration(config);
+            var schools = await api.GetSchoolsAsync(ct);
+            var config = await api.GetConfigurationAsync(ct);
+            Dispatcher.Invoke(() => { SchoolSelectBox.ItemsSource = schools; ApplyConfiguration(config); });
         }
         catch (OperationCanceledException) { }
-        catch (Exception error) { AppendLog("读取班级配置失败：" + error.Message); }
+        catch (Exception error)
+        {
+            AppendLog("读取学校与班级配置失败：" + error.Message);
+            ConfigStatusText.Text = "读取学校列表失败：" + error.Message;
+        }
     }
 
     private void ApplyConfiguration(DeviceConfiguration config)
     {
-        if (!config.Configured) { ConfigStatusText.Text = "尚未提交学校与班级名称，请填写后保存。"; return; }
-        SchoolNameBox.Text = config.SchoolName ?? "";
-        SchoolAddressBox.Text = config.SchoolAddress ?? "";
+        if (!config.Configured)
+        {
+            ConfigStatusText.Text = "尚未提交学校与班级，请选择学校并输入学校密码后保存。";
+            return;
+        }
         ClassNameBox.Text = config.ClassroomName ?? "";
-        _settings.SchoolName = SchoolNameBox.Text;
-        _settings.SchoolAddress = SchoolAddressBox.Text;
         _settings.ClassName = ClassNameBox.Text;
+        _settings.SchoolName = config.SchoolName ?? "";
+        _settings.SchoolAddress = config.SchoolAddress ?? "";
         _settings.Save();
+        if (config.SchoolId is int schoolId && SchoolSelectBox.ItemsSource is IEnumerable<SchoolOption> schools)
+        {
+            foreach (var option in schools)
+            {
+                if (option.Id != schoolId) continue;
+                SchoolSelectBox.SelectedItem = option;
+                break;
+            }
+        }
         ConfigStatusText.Text = $"已生效：{config.SchoolName} · {config.ClassroomName}";
     }
 
@@ -251,21 +260,29 @@ public partial class MainWindow : Window
     {
         var api = _messageApi;
         if (api is null) { ConfigStatusText.Text = "请先连接服务器后再提交。"; return; }
-        var school = SchoolNameBox.Text.Trim();
-        var address = SchoolAddressBox.Text.Trim();
+        if (SchoolSelectBox.SelectedItem is not SchoolOption school) { ConfigStatusText.Text = "请先从列表中选择学校。"; return; }
+        var password = SchoolPasswordBox.Password.Trim();
         var className = ClassNameBox.Text.Trim();
-        if (school.Length == 0 || className.Length == 0) { ConfigStatusText.Text = "请填写学校和班级名称。"; return; }
+        if (password.Length == 0) { ConfigStatusText.Text = "请输入学校密码（即学校 ID）。"; return; }
+        if (className.Length == 0) { ConfigStatusText.Text = "请填写班级名称。"; return; }
         SaveClassConfigButton.IsEnabled = false;
-        ConfigStatusText.Text = "正在提交配置…";
+        ConfigStatusText.Text = "正在核对学校密码并提交…";
         try
         {
-            var config = await api.SaveConfigurationAsync(school, className, address.Length == 0 ? null : address, _messagePollCts?.Token ?? CancellationToken.None);
+            var config = await api.SaveConfigurationAsync(school.Id, password, className, _messagePollCts?.Token ?? CancellationToken.None);
             ApplyConfiguration(config);
+            SchoolPasswordBox.Password = "";
             AppendLog($"班级配置已提交：{config.SchoolName} · {config.ClassroomName}");
         }
         catch (OperationCanceledException) { ConfigStatusText.Text = "已取消提交。"; }
         catch (Exception error) { ConfigStatusText.Text = error.Message; AppendLog("提交班级配置失败：" + error.Message); }
         finally { SaveClassConfigButton.IsEnabled = true; }
+    }
+
+    private void FadeAnimationCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.FadeAnimationEnabled = FadeAnimationCheckBox.IsChecked == true;
+        _settings.Save();
     }
 
     private void TestNotificationButton_Click(object sender, RoutedEventArgs e)
@@ -276,7 +293,7 @@ public partial class MainWindow : Window
         var title = TestTitleBox.Text.Trim();
         try
         {
-            var window = new NotificationWindow(new DeviceMessage(0, title.Length == 0 ? null : title, content, level, null), TimeSpan.FromSeconds(3));
+            var window = new NotificationWindow(new DeviceMessage(0, title.Length == 0 ? null : title, content, level, null), TimeSpan.FromSeconds(3), _settings.FadeAnimationEnabled);
             window.Show();
             if (_settings.SoundEnabled) NotificationSound.Play(_settings.SoundVolume);
             TestStatusText.Text = "已播放测试通知，仅显示 3 秒。";
@@ -306,7 +323,7 @@ public partial class MainWindow : Window
         var next = _notificationQueue.Dequeue();
         try
         {
-            var window = new NotificationWindow(next);
+            var window = new NotificationWindow(next, displayDuration: null, fadeAnimation: _settings.FadeAnimationEnabled);
             _notificationWindow = window;
             window.Closed += (_, _) => { _notificationWindow = null; ShowNextNotification(); };
             window.Show();

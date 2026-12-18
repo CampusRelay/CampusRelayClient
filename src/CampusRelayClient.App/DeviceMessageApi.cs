@@ -6,6 +6,11 @@ namespace CampusRelayClient.App;
 
 public sealed record DeviceMessage(int MessageId, string? Title, string Content, string MessageType, string? CreatedAt);
 public sealed record DeviceConfiguration(bool Configured, int? SchoolId, string? SchoolName, string? SchoolAddress, int? ClassroomId, string? ClassroomName);
+public sealed record SchoolOption(int Id, string Name, string Address)
+{
+    public string Display => string.IsNullOrWhiteSpace(Address) ? $"{Name} · 学校ID {Id}" : $"{Name} · {Address} · 学校ID {Id}";
+}
+public sealed record ProvisionedDevice(int DeviceId, string SerialNumber, string Name);
 
 /// <summary>设备消息与班级配置接口：拉取/确认消息，以及提交学校与班级名称。</summary>
 public sealed class DeviceMessageApi : IDisposable
@@ -14,9 +19,22 @@ public sealed class DeviceMessageApi : IDisposable
     private readonly int _deviceId;
     private readonly string _serialNumber;
 
+    private static HttpClient CreateHttpClient(Uri serverUri) => new() { BaseAddress = new Uri(serverUri.ToString().TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(15) };
+
+    public static async Task<ProvisionedDevice> ProvisionAsync(Uri serverUri, CancellationToken ct = default)
+    {
+        using var http = CreateHttpClient(serverUri);
+        using var response = await http.PostAsync("devices/provision", content: null, ct);
+        await EnsureSuccessAsync(response, ct);
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+        var root = document.RootElement;
+        return new ProvisionedDevice(root.GetProperty("device_id").GetInt32(), root.GetProperty("serial_number").GetString() ?? "", root.TryGetProperty("name", out var name) ? name.GetString() ?? "教室终端" : "教室终端");
+    }
+
     public DeviceMessageApi(Uri serverUri, int deviceId, string serialNumber)
     {
-        _http = new HttpClient { BaseAddress = new Uri(serverUri.ToString().TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(15) };
+        _http = CreateHttpClient(serverUri);
         _deviceId = deviceId;
         _serialNumber = serialNumber;
     }
@@ -48,6 +66,23 @@ public sealed class DeviceMessageApi : IDisposable
         response.EnsureSuccessStatusCode();
     }
 
+    public async Task<IReadOnlyList<SchoolOption>> GetSchoolsAsync(CancellationToken ct = default)
+    {
+        using var response = await _http.GetAsync("device-setup/schools", ct);
+        await EnsureSuccessAsync(response, ct);
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+        var result = new List<SchoolOption>();
+        foreach (var item in document.RootElement.GetProperty("schools").EnumerateArray())
+        {
+            result.Add(new SchoolOption(
+                item.GetProperty("id").GetInt32(),
+                item.TryGetProperty("name", out var name) ? name.GetString() ?? "" : "",
+                item.TryGetProperty("address", out var address) && address.ValueKind == JsonValueKind.String ? address.GetString() ?? "" : ""));
+        }
+        return result;
+    }
+
     public async Task<DeviceConfiguration> GetConfigurationAsync(CancellationToken ct = default)
     {
         using var response = await _http.GetAsync($"devices/{_deviceId}/configuration?{Query}", ct);
@@ -55,9 +90,9 @@ public sealed class DeviceMessageApi : IDisposable
         return await ParseConfigurationAsync(response, ct);
     }
 
-    public async Task<DeviceConfiguration> SaveConfigurationAsync(string school, string className, string? schoolAddress = null, CancellationToken ct = default)
+    public async Task<DeviceConfiguration> SaveConfigurationAsync(int schoolId, string password, string className, CancellationToken ct = default)
     {
-        using var content = new StringContent(JsonSerializer.Serialize(new { school, school_address = schoolAddress, class_name = className }), Encoding.UTF8, "application/json");
+        using var content = new StringContent(JsonSerializer.Serialize(new { school_id = schoolId, password, class_name = className }), Encoding.UTF8, "application/json");
         using var response = await _http.PutAsync($"devices/{_deviceId}/configuration?{Query}", content, ct);
         await EnsureSuccessAsync(response, ct);
         return await ParseConfigurationAsync(response, ct);

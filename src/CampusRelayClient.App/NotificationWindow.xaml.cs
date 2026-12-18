@@ -1,15 +1,19 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace CampusRelayClient.App;
 
 public partial class NotificationWindow : Window
 {
     private readonly CancellationTokenSource _closeCts = new();
+    private readonly bool _fadeAnimation;
+    private bool _closing;
 
-    public NotificationWindow(DeviceMessage message, TimeSpan? displayDuration = null)
+    public NotificationWindow(DeviceMessage message, TimeSpan? displayDuration = null, bool fadeAnimation = true)
     {
+        _fadeAnimation = fadeAnimation;
         InitializeComponent();
         var type = (message.MessageType ?? "").Trim().ToLowerInvariant();
         var banner = type == "text";
@@ -29,12 +33,17 @@ public partial class NotificationWindow : Window
         if (banner) ConfigureBanner();
         else ConfigureFullScreen();
 
+        if (_fadeAnimation) Opacity = 0;
         Loaded += async (_, _) =>
         {
+            if (_fadeAnimation)
+            {
+                BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)));
+            }
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(seconds), _closeCts.Token);
-                if (IsVisible) Close();
+                if (IsVisible) BeginClose();
             }
             catch (OperationCanceledException) { }
         };
@@ -77,7 +86,21 @@ public partial class NotificationWindow : Window
 
     private void Window_MouseDown(object sender, MouseButtonEventArgs e)
     {
+        BeginClose();
+    }
+
+    private void BeginClose()
+    {
+        if (_closing) return;
+        _closing = true;
         _closeCts.Cancel();
-        Close();
+        if (!_fadeAnimation || !IsVisible)
+        {
+            Close();
+            return;
+        }
+        var fadeOut = new DoubleAnimation(Opacity, 0, TimeSpan.FromMilliseconds(220));
+        fadeOut.Completed += (_, _) => Close();
+        BeginAnimation(OpacityProperty, fadeOut);
     }
 }
