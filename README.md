@@ -2,6 +2,9 @@
 
 CampusRelay 的教室端客户端。
 
+> TIPS:这是CR的教室客户端，如果您是教师，请移步到[CampusRelay教师端](https://cr.orlyn.top)
+
+
 > **当前状态：WPF 客户端（WIP）。** 已有消息/设置双页界面、自动连接、WebSocket 连接与心跳重连、在线状态、消息拉取/ACK、分级置顶通知、提示音、学校/班级配置和通知测试。
 
 ## 它要解决什么
