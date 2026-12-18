@@ -68,7 +68,7 @@ public sealed class DeviceMessageApi : IDisposable
 
     public async Task<IReadOnlyList<SchoolOption>> GetSchoolsAsync(CancellationToken ct = default)
     {
-        using var response = await _http.GetAsync("device-setup/schools", ct);
+        using var response = await _http.GetAsync("devices/schools", ct);
         await EnsureSuccessAsync(response, ct);
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
