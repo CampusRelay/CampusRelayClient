@@ -10,6 +10,9 @@ public partial class MainWindow : Window
     private readonly SemaphoreSlim _messageGate = new(1, 1);
     private readonly Queue<DeviceMessage> _notificationQueue = new();
     private NotificationWindow? _notificationWindow;
+    private readonly HashSet<int> _shownAwaitingAck = new();
+    private CancellationTokenSource? _messagePollCts;
+    private Task? _messagePollTask;
     private readonly ClientSettings _settings;
 
     public MainWindow()
@@ -19,6 +22,7 @@ public partial class MainWindow : Window
         ServerUrlBox.Text = _settings.ServerUrl;
         DeviceIdBox.Text = _settings.DeviceId;
         SerialNumberBox.Text = _settings.SerialNumber;
+        SoundCheckBox.IsChecked = _settings.SoundEnabled;
         Closed += async (_, _) => await DisconnectAsync();
     }
 
@@ -34,12 +38,16 @@ public partial class MainWindow : Window
         _settings.ServerUrl = ServerUrlBox.Text.Trim();
         _settings.DeviceId = DeviceIdBox.Text.Trim();
         _settings.SerialNumber = SerialNumberBox.Text.Trim();
+        _settings.SoundEnabled = SoundCheckBox.IsChecked == true;
         _settings.Save();
 
         var connection = new DeviceConnection(uri!, TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(30));
         connection.OnlineChanged += OnOnlineChanged;
         connection.TextReceived += OnTextReceived;
         _messageApi = new DeviceMessageApi(new Uri(ServerUrlBox.Text.Trim()), int.Parse(DeviceIdBox.Text.Trim()), SerialNumberBox.Text.Trim());
+        _shownAwaitingAck.Clear();
+        _messagePollCts = new CancellationTokenSource();
+        _messagePollTask = RunMessagePollingAsync(_messagePollCts.Token);
         _connection = connection;
         ConnectButton.IsEnabled = false;
         DisconnectButton.IsEnabled = true;
@@ -57,6 +65,17 @@ public partial class MainWindow : Window
     {
         var connection = _connection;
         _connection = null;
+        if (_messagePollCts is not null)
+        {
+            _messagePollCts.Cancel();
+            if (_messagePollTask is not null)
+            {
+                try { await _messagePollTask; } catch (OperationCanceledException) { }
+                _messagePollTask = null;
+            }
+            _messagePollCts.Dispose();
+            _messagePollCts = null;
+        }
         _messageApi?.Dispose();
         _messageApi = null;
         if (connection is not null)
@@ -69,6 +88,12 @@ public partial class MainWindow : Window
         ConnectButton.IsEnabled = true;
         DisconnectButton.IsEnabled = false;
         SetOnline(false, "尚未连接");
+    }
+
+    private void SoundCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.SoundEnabled = SoundCheckBox.IsChecked == true;
+        _settings.Save();
     }
 
     private bool TryBuildUri(out Uri? uri, out string error)
@@ -104,7 +129,7 @@ public partial class MainWindow : Window
         {
             SetOnline(online, online ? "在线" : "离线，正在重连…");
             AppendLog(online ? "WebSocket 已连接" : "WebSocket 已断开");
-            if (online) _ = ProcessPendingMessagesAsync();
+            if (online) _ = ProcessPendingMessagesAsync(_messagePollCts?.Token ?? CancellationToken.None);
         });
     }
 
@@ -113,23 +138,40 @@ public partial class MainWindow : Window
         Dispatcher.Invoke(() =>
         {
             AppendLog(text);
-            if (text.Contains("\"new_message\"")) _ = ProcessPendingMessagesAsync();
+            if (text.Contains("\"new_message\"")) _ = ProcessPendingMessagesAsync(_messagePollCts?.Token ?? CancellationToken.None);
         });
     }
 
-    private async Task ProcessPendingMessagesAsync()
+    private async Task RunMessagePollingAsync(CancellationToken ct)
     {
-        var api = _messageApi;
-        if (api is null || !await _messageGate.WaitAsync(0)) return;
         try
         {
-            foreach (var message in await api.PullAsync())
+            while (!ct.IsCancellationRequested)
             {
-                Dispatcher.Invoke(() => ShowMessage(message));
-                await api.AcknowledgeAsync(message.MessageId);
+                await Task.Delay(TimeSpan.FromSeconds(15), ct);
+                await ProcessPendingMessagesAsync(ct);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task ProcessPendingMessagesAsync(CancellationToken ct = default)
+    {
+        var api = _messageApi;
+        if (api is null) return;
+        try { if (!await _messageGate.WaitAsync(0, ct)) return; }
+        catch (OperationCanceledException) { return; }
+        try
+        {
+            foreach (var message in await api.PullAsync(ct))
+            {
+                if (_shownAwaitingAck.Add(message.MessageId)) Dispatcher.Invoke(() => ShowMessage(message));
+                await api.AcknowledgeAsync(message.MessageId, ct);
+                _shownAwaitingAck.Remove(message.MessageId);
                 Dispatcher.Invoke(() => AppendLog($"已确认消息 #{message.MessageId}"));
             }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception error)
         {
             Dispatcher.Invoke(() => AppendLog("拉取或确认消息失败：" + error.Message));
@@ -162,7 +204,7 @@ public partial class MainWindow : Window
             _notificationWindow = window;
             window.Closed += (_, _) => { _notificationWindow = null; ShowNextNotification(); };
             window.Show();
-            NotificationSound.Play();
+            if (_settings.SoundEnabled) NotificationSound.Play();
         }
         catch (Exception error)
         {
