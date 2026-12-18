@@ -6,6 +6,8 @@ namespace CampusRelayClient.App;
 public partial class MainWindow : Window
 {
     private DeviceConnection? _connection;
+    private DeviceMessageApi? _messageApi;
+    private readonly SemaphoreSlim _messageGate = new(1, 1);
     private readonly ClientSettings _settings;
 
     public MainWindow()
@@ -35,6 +37,7 @@ public partial class MainWindow : Window
         var connection = new DeviceConnection(uri!, TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(30));
         connection.OnlineChanged += OnOnlineChanged;
         connection.TextReceived += OnTextReceived;
+        _messageApi = new DeviceMessageApi(new Uri(ServerUrlBox.Text.Trim()), int.Parse(DeviceIdBox.Text.Trim()), SerialNumberBox.Text.Trim());
         _connection = connection;
         ConnectButton.IsEnabled = false;
         DisconnectButton.IsEnabled = true;
@@ -52,6 +55,8 @@ public partial class MainWindow : Window
     {
         var connection = _connection;
         _connection = null;
+        _messageApi?.Dispose();
+        _messageApi = null;
         if (connection is not null)
         {
             connection.OnlineChanged -= OnOnlineChanged;
@@ -97,12 +102,45 @@ public partial class MainWindow : Window
         {
             SetOnline(online, online ? "在线" : "离线，正在重连…");
             AppendLog(online ? "WebSocket 已连接" : "WebSocket 已断开");
+            if (online) _ = ProcessPendingMessagesAsync();
         });
     }
 
     private void OnTextReceived(string text)
     {
-        Dispatcher.Invoke(() => AppendLog(text));
+        Dispatcher.Invoke(() =>
+        {
+            AppendLog(text);
+            if (text.Contains("\"new_message\"")) _ = ProcessPendingMessagesAsync();
+        });
+    }
+
+    private async Task ProcessPendingMessagesAsync()
+    {
+        var api = _messageApi;
+        if (api is null || !await _messageGate.WaitAsync(0)) return;
+        try
+        {
+            foreach (var message in await api.PullAsync())
+            {
+                Dispatcher.Invoke(() => ShowMessage(message));
+                await api.AcknowledgeAsync(message.MessageId);
+                Dispatcher.Invoke(() => AppendLog($"已确认消息 #{message.MessageId}"));
+            }
+        }
+        catch (Exception error)
+        {
+            Dispatcher.Invoke(() => AppendLog("拉取或确认消息失败：" + error.Message));
+        }
+        finally { _messageGate.Release(); }
+    }
+
+    private void ShowMessage(DeviceMessage message)
+    {
+        MessageTitle.Text = string.IsNullOrWhiteSpace(message.Title) ? "新通知" : message.Title;
+        MessageBody.Text = message.Content;
+        MessagePanel.Visibility = Visibility.Visible;
+        AppendLog($"收到消息 #{message.MessageId}：{(message.Title ?? "无标题")}");
     }
 
     private void SetOnline(bool online, string label)

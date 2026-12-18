@@ -10,6 +10,15 @@ connection.Start();
 await online.Task.WaitAsync(TimeSpan.FromSeconds(5));
 await pong.Task.WaitAsync(TimeSpan.FromSeconds(4));
 Console.WriteLine("SMOKE_OK connected_and_pong");
-await Task.Delay(TimeSpan.FromSeconds(6));
+using var messageApi = new DeviceMessageApi(new Uri("http://127.0.0.1:8000"), 1, "CR-DEMO-0001");
+var pending = await messageApi.PullAsync();
+Console.WriteLine($"PENDING {pending.Count}");
+foreach (var item in pending)
+{
+    Console.WriteLine($"MESSAGE #{item.MessageId} {item.Title} | {item.Content}");
+    await messageApi.AcknowledgeAsync(item.MessageId);
+}
+var remaining = await messageApi.PullAsync();
+Console.WriteLine($"REMAINING {remaining.Count}");
 await connection.DisposeAsync();
 Console.WriteLine("SMOKE_OK disposed");

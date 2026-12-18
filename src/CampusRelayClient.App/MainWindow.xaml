@@ -31,12 +31,18 @@
 
         <Border Grid.Row="2" Padding="20" CornerRadius="12" Background="#1F2A44">
             <Grid>
-                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                 <StackPanel Orientation="Horizontal">
                     <Ellipse x:Name="StatusDot" Width="10" Height="10" Fill="#9AA5B5" Margin="0,0,9,0" VerticalAlignment="Center" />
                     <TextBlock x:Name="StatusText" Text="尚未连接" Foreground="White" FontSize="16" FontWeight="SemiBold" />
                 </StackPanel>
-                <TextBox x:Name="LogBox" Grid.Row="1" Margin="0,14,0,0" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
+                <Border x:Name="MessagePanel" Grid.Row="1" Margin="0,14,0,0" Padding="15" CornerRadius="9" Background="#2D3C63" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="MessageTitle" Foreground="White" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock x:Name="MessageBody" Margin="0,9,0,0" Foreground="#EDF3FF" FontSize="18" LineHeight="28" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+                <TextBox x:Name="LogBox" Grid.Row="2" Margin="0,14,0,0" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
                          Background="Transparent" Foreground="#D6E0F2" BorderThickness="0" FontSize="12"
                          VerticalScrollBarVisibility="Auto" />
             </Grid>

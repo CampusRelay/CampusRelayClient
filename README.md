@@ -41,7 +41,8 @@ dotnet run --project src\CampusRelayClient.App\CampusRelayClient.App.csproj
 
 ## 当前限制
 
-- 尚未实现消息展示、ACK 回传和开机启动；目前仅完成在线状态与连接基础。
+- 已实现初始消息接收：连接成功或收到 `new_message` 后拉取待收消息，在窗口中显示标题和正文，并回传 ACK。
+- 尚未实现独立全屏通知样式、提示音、ACK 失败持久化重试、开机启动和安装包。
 - 自动重连退避为 1、2、4…最多 30 秒；心跳间隔 25 秒。
 - 在线状态目前依赖后端单进程内存；多 worker 部署需要改为共享存储心跳。
 
