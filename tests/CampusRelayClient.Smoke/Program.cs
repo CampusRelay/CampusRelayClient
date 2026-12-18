@@ -1,6 +1,32 @@
 using CampusRelayClient.App;
 using System.Reflection;
 
+if (args.Contains("--ui-preview"))
+{
+    var kind = args.FirstOrDefault(a => a.StartsWith("--type="))?.Split('=', 2)[1] ?? "notice";
+    Exception? failure = null;
+    var thread = new Thread(() =>
+    {
+        try
+        {
+            var app = new System.Windows.Application();
+            var window = new NotificationWindow(new DeviceMessage(0, "通知预览", "请各班同学注意：这是一次通知窗口预览。", kind, DateTime.Now.ToString("o")));
+            window.Loaded += (_, _) => Console.WriteLine($"PREVIEW_SHOWN {kind} {window.ActualWidth}x{window.ActualHeight}");
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            timer.Tick += (_, _) => { timer.Stop(); window.Close(); app.Shutdown(); };
+            timer.Start();
+            window.Show();
+            app.Run();
+            Console.WriteLine($"PREVIEW_OK {kind}");
+        }
+        catch (Exception ex) { failure = ex; }
+    });
+    thread.SetApartmentState(ApartmentState.STA);
+    thread.Start(); thread.Join();
+    if (failure != null) throw new Exception("UI preview failed: " + failure);
+    return;
+}
+
 if (args.Contains("--startup-check"))
 {
     Console.WriteLine("STARTUP_ENABLED " + StartupRegistration.IsEnabled());

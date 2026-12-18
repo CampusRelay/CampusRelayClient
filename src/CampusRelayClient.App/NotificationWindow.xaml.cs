@@ -25,7 +25,7 @@ public partial class NotificationWindow : Window
         var seconds = banner ? 6 : 8;
         HintText.Text = banner ? "文本通知 · 6 秒后自动关闭" : $"{(type == "reminder" ? "提醒" : "公告")} · 8 秒后自动关闭 · 点击屏幕关闭";
         if (banner) ConfigureBanner();
-        else Card.Width = Math.Min(960, SystemParameters.PrimaryScreenWidth * 0.78);
+        else ConfigureFullScreen();
 
         Loaded += async (_, _) =>
         {
@@ -37,6 +37,18 @@ public partial class NotificationWindow : Window
             catch (OperationCanceledException) { }
         };
         Closed += (_, _) => _closeCts.Cancel();
+    }
+
+    private void ConfigureFullScreen()
+    {
+        WindowState = WindowState.Normal;
+        SizeToContent = SizeToContent.Manual;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = 0;
+        Top = 0;
+        Width = SystemParameters.PrimaryScreenWidth;
+        Height = SystemParameters.PrimaryScreenHeight;
+        Card.Width = Math.Min(960, SystemParameters.PrimaryScreenWidth * 0.78);
     }
 
     private void ConfigureBanner()
