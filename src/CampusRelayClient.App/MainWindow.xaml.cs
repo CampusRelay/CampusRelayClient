@@ -88,6 +88,13 @@ public partial class MainWindow : Window
         }
     }
 
+    public void RestoreFromTray()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
     private void RestoreMainWindow()
     {
         Show();
