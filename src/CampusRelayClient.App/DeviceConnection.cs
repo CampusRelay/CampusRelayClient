@@ -111,15 +111,19 @@ public sealed class DeviceConnection : IAsyncDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _cts.Cancel();
-        if (_socket is { State: WebSocketState.Open })
+        if (_socket is { State: WebSocketState.Open } socket)
         {
-            try { await _socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "closing", CancellationToken.None); }
-            catch (WebSocketException) { }
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "closing", timeout.Token);
+            }
+            catch (Exception) { }
         }
+        _cts.Cancel();
         if (_loop is not null)
         {
-            try { await _loop; } catch (OperationCanceledException) { }
+            try { await _loop; } catch (Exception) { }
         }
         _cts.Dispose();
     }

@@ -33,6 +33,7 @@ public partial class NotificationWindow : Window
         var seconds = displayDuration?.TotalSeconds ?? (banner ? 6 : 8);
         var durationText = $"{seconds:0.#} 秒";
         HintText.Text = banner ? $"{levelName} · {durationText}后自动关闭" : $"{levelName} · {durationText}后自动关闭 · 点击屏幕关闭";
+        Card.Background = new SolidColorBrush(Color.FromArgb(banner ? (byte)0xBF : (byte)0xA6, 255, 255, 255));
         if (banner) ConfigureBanner();
         else ConfigureFullScreen();
 

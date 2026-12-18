@@ -40,6 +40,13 @@ if (args.Contains("--config-check"))
     var server = new Uri("http://127.0.0.1:8000");
     var provisioned = await DeviceMessageApi.ProvisionAsync(server);
     Console.WriteLine($"PROVISIONED id={provisioned.DeviceId} serialPrefix={provisioned.SerialNumber[..5]} name={provisioned.Name}");
+    var unboundOnline = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    await using var unboundConnection = new DeviceConnection(new Uri($"ws://127.0.0.1:8000/devices/{provisioned.DeviceId}/ws?serial_number={Uri.EscapeDataString(provisioned.SerialNumber)}"), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2));
+    unboundConnection.OnlineChanged += value => { if (value) unboundOnline.TrySetResult(true); };
+    unboundConnection.Start();
+    await unboundOnline.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    Console.WriteLine("UNBOUND_WS_ONLINE");
+    await unboundConnection.DisposeAsync();
     using var configApi = new DeviceMessageApi(server, provisioned.DeviceId, provisioned.SerialNumber);
     var schools = await configApi.GetSchoolsAsync();
     Console.WriteLine($"SCHOOLS count={schools.Count} first={schools.FirstOrDefault()?.Display}");

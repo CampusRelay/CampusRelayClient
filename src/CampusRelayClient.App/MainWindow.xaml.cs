@@ -378,6 +378,7 @@ public partial class MainWindow : Window
     {
         MessageTitle.Text = string.IsNullOrWhiteSpace(message.Title) ? "新通知" : message.Title;
         MessageBody.Text = message.Content;
+        MessagePanel.Background = new SolidColorBrush(Color.FromArgb(message.MessageType == "text" ? (byte)0xBF : (byte)0xA6, 30, 46, 82));
         MessagePanel.Visibility = Visibility.Visible;
         MessageEmptyText.Visibility = Visibility.Collapsed;
         AppendLog($"收到消息 #{message.MessageId}：{(message.Title ?? "无标题")}");

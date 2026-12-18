@@ -5,7 +5,7 @@
         ResizeMode="NoResize" WindowState="Normal" Topmost="True" ShowInTaskbar="False" ShowActivated="False"
         FontFamily="Microsoft YaHei UI" MouseDown="Window_MouseDown">
     <Grid x:Name="OverlayRoot" Background="#A30B1220">
-        <Border x:Name="Card" Width="960" Margin="40" Padding="48,40" CornerRadius="24" Background="#99FFFFFF" BorderBrush="#66FFFFFF"
+        <Border x:Name="Card" Width="960" Margin="40" Padding="48,40" CornerRadius="24" Background="#A6FFFFFF" BorderBrush="#66FFFFFF"
                 HorizontalAlignment="Center" VerticalAlignment="Center">
             <StackPanel>
                 <TextBlock x:Name="KindText" Text="校讯桥 · 新通知" FontSize="20" FontWeight="SemiBold" Foreground="#5969DC" />
