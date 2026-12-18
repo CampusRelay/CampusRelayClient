@@ -40,3 +40,11 @@ CampusRelay 把通知从管理端送到每间教室的屏幕。Client 运行在�
 - 有新需求或方案建议，请先提交 Issue 讨论；
 - 代码合入 `main` 前请通过 Pull Request；
 - 本项目使用 [GPL-3.0](LICENSE) 许可。
+## 在线检测协议（初步）
+
+- 客户端连接 `WS /devices/{device_id}/ws?serial_number=...` 后，服务端把设备标记为在线并更新 `last_seen_at`。
+- 客户端在连接期间定时发送文本 `ping`；服务端更新 `last_seen_at` 并回复 `{"type":"pong","device_id":...,"server_time":...}`。
+- 连接断开后服务端把设备标记为离线，并更新 `last_seen_at`。
+- 网页端 `GET /school/devices` 会返回 `online` 和 `last_seen_at`；设备管理页每 10 秒刷新。
+
+> 目前只完成了后端在线状态和网页显示初版；客户端程序尚未开始实现，后续需按此协议加入 WebSocket 连接、心跳和重连。
