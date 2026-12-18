@@ -4,14 +4,14 @@
         Title="CampusRelay 通知" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" WindowState="Maximized" Topmost="True" ShowInTaskbar="False" ShowActivated="False"
         FontFamily="Microsoft YaHei UI" MouseDown="Window_MouseDown">
-    <Grid Background="#A30B1220">
+    <Grid x:Name="OverlayRoot" Background="#A30B1220">
         <Border x:Name="Card" Width="960" Margin="40" Padding="48,40" CornerRadius="24" Background="#FAFBFD"
                 HorizontalAlignment="Center" VerticalAlignment="Center">
             <StackPanel>
-                <TextBlock Text="校讯桥 · 新通知" FontSize="20" FontWeight="SemiBold" Foreground="#5969DC" />
+                <TextBlock x:Name="KindText" Text="校讯桥 · 新通知" FontSize="20" FontWeight="SemiBold" Foreground="#5969DC" />
                 <TextBlock x:Name="TitleText" Margin="0,16,0,12" FontSize="42" FontWeight="Bold" Foreground="#1F2A44" TextWrapping="Wrap" />
                 <TextBlock x:Name="BodyText" MaxHeight="460" FontSize="34" Foreground="#34425B" LineHeight="50" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
-                <TextBlock Margin="0,28,0,0" Text="8 秒后自动关闭 · 点击屏幕关闭" FontSize="16" Foreground="#8B95A8" HorizontalAlignment="Right" />
+                <TextBlock x:Name="HintText" Margin="0,28,0,0" Text="8 秒后自动关闭 · 点击屏幕关闭" FontSize="16" Foreground="#8B95A8" HorizontalAlignment="Right" />
             </StackPanel>
         </Border>
     </Grid>

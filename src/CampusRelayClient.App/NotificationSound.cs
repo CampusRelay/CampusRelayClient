@@ -1,11 +1,11 @@
-using System.Media;
 using System.IO;
+using System.Windows.Media;
 
 namespace CampusRelayClient.App;
 
 public static class NotificationSound
 {
-    private static readonly SoundPlayer Player = new();
+    private static readonly MediaPlayer Player = new();
     private static readonly bool Available;
 
     static NotificationSound()
@@ -15,18 +15,23 @@ public static class NotificationSound
             var path = Path.Combine(AppContext.BaseDirectory, "Assets", "notification.wav");
             if (File.Exists(path))
             {
-                Player.SoundLocation = path;
-                Player.Load();
+                Player.Open(new Uri(path, UriKind.Absolute));
                 Available = true;
             }
         }
         catch (Exception) { /* 提示音缺失不应影响消息显示 */ }
     }
 
-    public static void Play()
+    public static void Play(double volume)
     {
         if (!Available) return;
-        try { Player.Play(); }
+        try
+        {
+            Player.Stop();
+            Player.Volume = Math.Clamp(volume, 0, 1);
+            Player.Position = TimeSpan.Zero;
+            Player.Play();
+        }
         catch (Exception) { /* 音频设备不可用时静默 */ }
     }
 }

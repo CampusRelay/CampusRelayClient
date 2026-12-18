@@ -46,7 +46,9 @@ dotnet run --project src\CampusRelayClient.App\CampusRelayClient.App.csproj
 - 已实现独立全屏置顶通知窗口：半透明遮罩、大字号标题与正文、8 秒自动关闭、点击关闭，且 `ShowActivated=False` 不抢键盘焦点；同时播放本地生成的双音提示音。
 - 窗口底部“提示音”复选框可关闭/开启提示音，设置持久化到配置文件。
 - 窗口底部“开机启动”复选框写入当前用户 Run 注册表项（无需管理员权限）；通过 `--autostart` 启动后，窗口加载时自动使用已保存配置连接。
-- 尚未实现按消息类型分级通知、提示音音量调节、安装包与签名发布。
+- 通知按消息类型分级：`text` 文本通知为屏幕顶部 6 秒横幅（不压暗整屏），`notice` 公告和 `reminder` 提醒为 8 秒全屏大卡片。
+- 提示音音量可在窗口底部滑块调节（20%–100%），与提示音开关一起保存到配置文件。
+- 已提供 Windows x64 自包含文件夹版发布产物，打包为 `CampusRelayClient-win-x64.zip`（约 66.8 MB），目标机不需要安装 .NET；当前未做代码签名，可能触发 Windows SmartScreen 提示。
 - 自动重连退避为 1、2、4…最多 30 秒；心跳间隔 25 秒。
 - 在线状态目前依赖后端单进程内存；多 worker 部署需要改为共享存储心跳。
 
@@ -66,3 +68,10 @@ dotnet run --project src\CampusRelayClient.App\CampusRelayClient.App.csproj
 - 网页端 `GET /school/devices` 会返回 `online` 和 `last_seen_at`；设备管理页每 10 秒刷新。
 
 > 客户端已按此协议实现 WebSocket 连接、心跳、重连和在线状态显示。
+## 发布
+
+```powershell
+dotnet publish src\CampusRelayClient.App\CampusRelayClient.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o dist\win-x64-portable
+```
+
+把 `dist\win-x64-portable` 整个文件夹（含 `CampusRelayClient.App.exe` 与 `Assets\notification.wav`）打成 ZIP 发布；无需单文件自解压，也不要求目标机安装 .NET 8。首次运行填写服务器地址、设备 ID、序列号和提示音设置，点击“连接设备”即可。

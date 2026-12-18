@@ -50,7 +50,11 @@
 
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
             <CheckBox x:Name="AutoStartCheckBox" Content="开机启动" VerticalAlignment="Center" Margin="0,0,18,0" Click="AutoStartCheckBox_Click" />
-            <CheckBox x:Name="SoundCheckBox" Content="提示音" IsChecked="True" VerticalAlignment="Center" Margin="0,0,18,0" Click="SoundCheckBox_Click" />
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
+                <CheckBox x:Name="SoundCheckBox" Content="提示音" IsChecked="True" VerticalAlignment="Center" Click="SoundCheckBox_Click" />
+                <Slider x:Name="VolumeSlider" Width="64" Margin="8,0,4,0" Minimum="0.2" Maximum="1" SmallChange="0.1" LargeChange="0.2" VerticalAlignment="Center" />
+                <TextBlock x:Name="VolumeLabel" Width="32" VerticalAlignment="Center" Foreground="#5E6A7E" FontSize="12" />
+            </StackPanel>
             <Button x:Name="ConnectButton" Content="连接设备" Width="120" Height="38" Margin="0,0,10,0" Click="ConnectButton_Click" />
             <Button x:Name="DisconnectButton" Content="断开" Width="90" Height="38" IsEnabled="False" Click="DisconnectButton_Click" />
         </StackPanel>

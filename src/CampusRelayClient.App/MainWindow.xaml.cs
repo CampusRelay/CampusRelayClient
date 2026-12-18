@@ -17,12 +17,16 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
-        InitializeComponent();
         _settings = ClientSettings.Load();
+        InitializeComponent();
         ServerUrlBox.Text = _settings.ServerUrl;
         DeviceIdBox.Text = _settings.DeviceId;
         SerialNumberBox.Text = _settings.SerialNumber;
         SoundCheckBox.IsChecked = _settings.SoundEnabled;
+        VolumeSlider.Value = Math.Clamp(_settings.SoundVolume, 0.2, 1.0);
+        VolumeSlider.IsEnabled = _settings.SoundEnabled;
+        VolumeLabel.Text = $"{Math.Round(VolumeSlider.Value * 100):0}%";
+        VolumeSlider.ValueChanged += VolumeSlider_ValueChanged;
         AutoStartCheckBox.IsChecked = StartupRegistration.IsEnabled();
         if (Environment.GetCommandLineArgs().Contains("--autostart")) Loaded += (_, _) => { if (_connection is null) ConnectButton_Click(this, new RoutedEventArgs()); };
         Closed += async (_, _) => await DisconnectAsync();
@@ -41,6 +45,7 @@ public partial class MainWindow : Window
         _settings.DeviceId = DeviceIdBox.Text.Trim();
         _settings.SerialNumber = SerialNumberBox.Text.Trim();
         _settings.SoundEnabled = SoundCheckBox.IsChecked == true;
+        _settings.SoundVolume = VolumeSlider.Value;
         _settings.Save();
 
         var connection = new DeviceConnection(uri!, TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(30));
@@ -95,6 +100,14 @@ public partial class MainWindow : Window
     private void SoundCheckBox_Click(object sender, RoutedEventArgs e)
     {
         _settings.SoundEnabled = SoundCheckBox.IsChecked == true;
+        VolumeSlider.IsEnabled = _settings.SoundEnabled;
+        _settings.Save();
+    }
+
+    private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        VolumeLabel.Text = $"{Math.Round(e.NewValue * 100):0}%";
+        _settings.SoundVolume = e.NewValue;
         _settings.Save();
     }
 
@@ -221,7 +234,7 @@ public partial class MainWindow : Window
             _notificationWindow = window;
             window.Closed += (_, _) => { _notificationWindow = null; ShowNextNotification(); };
             window.Show();
-            if (_settings.SoundEnabled) NotificationSound.Play();
+            if (_settings.SoundEnabled) NotificationSound.Play(_settings.SoundVolume);
         }
         catch (Exception error)
         {

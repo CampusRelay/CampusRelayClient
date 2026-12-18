@@ -1,5 +1,4 @@
 using System.IO;
-using System.Reflection;
 using Microsoft.Win32;
 
 namespace CampusRelayClient.App;
@@ -34,8 +33,8 @@ public static class StartupRegistration
             ?? throw new InvalidOperationException("无法取得客户端程序路径");
         if (string.Equals(Path.GetFileNameWithoutExtension(processPath), "dotnet", StringComparison.OrdinalIgnoreCase))
         {
-            var assemblyPath = Assembly.GetEntryAssembly()?.Location;
-            if (string.IsNullOrWhiteSpace(assemblyPath)) throw new InvalidOperationException("无法取得客户端程序集路径");
+            var assemblyPath = Path.Combine(AppContext.BaseDirectory, "CampusRelayClient.App.dll");
+            if (!File.Exists(assemblyPath)) throw new InvalidOperationException("无法取得客户端程序集路径");
             return $"\"{processPath}\" \"{assemblyPath}\" --autostart";
         }
         return $"\"{processPath}\" --autostart";
