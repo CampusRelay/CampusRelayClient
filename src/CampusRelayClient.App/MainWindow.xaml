@@ -131,7 +131,7 @@
                         <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                             <StackPanel>
                                 <TextBlock Text="教室配置" Style="{StaticResource SectionTitle}" />
-                                <TextBlock Margin="0,5,0,0" Foreground="#7C8BA1" Text="学校列表从服务器拉取并显示学校名称和地址（学校 ID 不会显示）。选择学校后输入学校密码（即学校 ID）核对，再填写班级名称提交；服务器会把班级加入所选学校并绑定本设备。" TextWrapping="Wrap" />
+                                <TextBlock Margin="0,5,0,0" Foreground="#7C8BA1" Text="学校列表从服务器拉取并显示学校名称和地址（学校 ID 不会显示）。选择学校后输入学校密码（学校 ID 或学校注册码）核对，再填写班级名称提交；服务器会把班级加入所选学校并绑定本设备。" TextWrapping="Wrap" />
                                 <Grid Margin="0,14,0,0">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="125" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>

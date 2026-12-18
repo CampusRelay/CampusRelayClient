@@ -5,7 +5,7 @@ namespace CampusRelayClient.App;
 
 public sealed class ClientSettings
 {
-    public string ServerUrl { get; set; } = "https://cr.orlyn.top";
+    public string ServerUrl { get; set; } = "https://cr.orlyn.top/";
     public string DeviceId { get; set; } = "";
     public string DeviceServerUrl { get; set; } = "";
     public string SerialNumber { get; set; } = "";

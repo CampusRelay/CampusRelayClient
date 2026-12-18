@@ -357,10 +357,14 @@ public partial class MainWindow : Window
         if (_startupNoticeShown) return;
         _startupNoticeShown = true;
         if (_trayIcon is null) return;
-        if (config.Configured && !string.IsNullOrWhiteSpace(config.SchoolName))
-            _trayIcon.ShowBalloonTip(6000, "CampusRelay已启动", $"当前学校：{config.SchoolName}\n当前班级：{config.ClassroomName}", Forms.ToolTipIcon.Info);
-        else
-            _trayIcon.ShowBalloonTip(6000, "CampusRelay已启动", "当前尚未配置学校，请打开应用界面进行首次配置", Forms.ToolTipIcon.Info);
+        try
+        {
+            if (config.Configured && !string.IsNullOrWhiteSpace(config.SchoolName))
+                _trayIcon.ShowBalloonTip(6000, "CampusRelay已启动", $"当前学校：{config.SchoolName}\n当前班级：{config.ClassroomName}", Forms.ToolTipIcon.Info);
+            else
+                _trayIcon.ShowBalloonTip(6000, "CampusRelay已启动", "当前尚未配置学校，请打开应用界面进行首次配置", Forms.ToolTipIcon.Info);
+        }
+        catch (Exception) { }
     }
 
     private async void SaveClassConfigButton_Click(object sender, RoutedEventArgs e)
@@ -370,7 +374,7 @@ public partial class MainWindow : Window
         if (SchoolSelectBox.SelectedItem is not SchoolOption school) { ConfigStatusText.Text = "请先从列表中选择学校。"; return; }
         var password = SchoolPasswordBox.Password.Trim();
         var className = ClassNameBox.Text.Trim();
-        if (password.Length == 0) { ConfigStatusText.Text = "请输入学校密码（即学校 ID）。"; return; }
+        if (password.Length == 0) { ConfigStatusText.Text = "请输入学校密码（学校 ID 或学校注册码）。"; return; }
         if (className.Length == 0) { ConfigStatusText.Text = "请填写班级名称。"; return; }
         SaveClassConfigButton.IsEnabled = false;
         ConfigStatusText.Text = "正在核对学校密码并提交…";
