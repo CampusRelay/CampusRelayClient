@@ -2,7 +2,7 @@
 
 CampusRelay 的教室端客户端。
 
-> **当前状态：WPF 客户端（WIP）。** 已有配置窗口、WebSocket 连接与心跳重连、在线状态、消息拉取/ACK、全屏置顶通知窗和提示音开关。
+> **当前状态：WPF 客户端（WIP）。** 已有消息/设置双页界面、自动连接、WebSocket 连接与心跳重连、在线状态、消息拉取/ACK、分级置顶通知、提示音、学校/班级配置和通知测试。
 
 ## 它要解决什么
 
@@ -14,7 +14,7 @@ CampusRelay 把通知从管理端送到每间教室的屏幕。Client 运行在�
 - 回传送达确认（ACK）；
 - 断线重连与运行状态维护。
 
-以上职责已有基础实现；安装包、开机启动等仍在开发中。
+以上职责已有基础实现；支持开机启动和 Windows x64 发布包。
 
 ## 依赖的后端接口
 
@@ -43,10 +43,12 @@ dotnet run --project src\CampusRelayClient.App\CampusRelayClient.App.csproj
 
 - 已实现消息接收：连接成功、收到 `new_message` 或每 15 秒定时补拉待收消息；窗口显示标题与正文，并回传 ACK。
 - ACK 失败时会保留该消息在待确认集合中，下一次定时补拉继续确认，且不会重复弹窗；重新连接时服务端仍保留未确认投递。
-- 已实现独立全屏置顶通知窗口：半透明遮罩、大字号标题与正文、8 秒自动关闭、点击关闭，且 `ShowActivated=False` 不抢键盘焦点；同时播放本地生成的双音提示音。
+- 已实现置顶通知窗口：重要/紧急通知为半透明遮罩+大字号卡片，8 秒自动关闭、点击关闭，且 `ShowActivated=False` 不抢键盘焦点；同时播放本地生成的双音提示音。
 - 窗口底部“提示音”复选框可关闭/开启提示音，设置持久化到配置文件。
-- 窗口底部“开机启动”复选框写入当前用户 Run 注册表项（无需管理员权限）；通过 `--autostart` 启动后，窗口加载时自动使用已保存配置连接。
-- 通知按消息类型分级：`text` 文本通知为屏幕顶部 6 秒横幅（不压暗整屏），`notice` 公告和 `reminder` 提醒为 8 秒全屏大卡片。
+- 设置页“开机启动”复选框写入当前用户 Run 注册表项（无需管理员权限）；保存过设备信息时启动后自动连接。
+- 通知等级：`text` 普通通知为屏幕顶部 6 秒横幅（不压暗整屏），`notice` 重要通知和 `reminder` 紧急通知为 8 秒全屏大卡片。
+- 设置页可手动填写学校（名称或注册码）、学校地址和班级名称并提交；服务端按学校创建/复用班级并自动把本设备绑定到该班，网页端班级列表只读可查。
+- 设置页“通知测试”可自定义通知等级、标题和内容，在本机预览且固定 3 秒后关闭，不提交服务器。
 - 提示音音量可在窗口底部滑块调节（20%–100%），与提示音开关一起保存到配置文件。
 - 已提供 Windows x64 自包含文件夹版发布产物，打包为 `CampusRelayClient-win-x64.zip`（约 66.8 MB），目标机不需要安装 .NET；当前未做代码签名，可能触发 Windows SmartScreen 提示。
 - 自动重连退避为 1、2、4…最多 30 秒；心跳间隔 25 秒。
@@ -74,4 +76,4 @@ dotnet run --project src\CampusRelayClient.App\CampusRelayClient.App.csproj
 dotnet publish src\CampusRelayClient.App\CampusRelayClient.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o dist\win-x64-portable
 ```
 
-把 `dist\win-x64-portable` 整个文件夹（含 `CampusRelayClient.App.exe` 与 `Assets\notification.wav`）打成 ZIP 发布；无需单文件自解压，也不要求目标机安装 .NET 8。首次运行填写服务器地址、设备 ID、序列号和提示音设置，点击“连接设备”即可。
+把 `dist\win-x64-portable` 整个文件夹（含 `CampusRelayClient.App.exe` 与 `Assets\notification.wav`）打成 ZIP 发布；无需单文件自解压，也不要求目标机安装 .NET 8。首次运行在“设置”填写服务器地址、设备 ID、序列号并连接，再填写学校（同名学校用学校地址/注册码区分）和班级名称提交。保存后下次启动会自动连接。

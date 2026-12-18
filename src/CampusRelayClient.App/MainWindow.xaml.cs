@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 
 namespace CampusRelayClient.App;
@@ -22,13 +23,20 @@ public partial class MainWindow : Window
         ServerUrlBox.Text = _settings.ServerUrl;
         DeviceIdBox.Text = _settings.DeviceId;
         SerialNumberBox.Text = _settings.SerialNumber;
+        SchoolNameBox.Text = _settings.SchoolName;
+        SchoolAddressBox.Text = _settings.SchoolAddress;
+        ClassNameBox.Text = _settings.ClassName;
         SoundCheckBox.IsChecked = _settings.SoundEnabled;
         VolumeSlider.Value = Math.Clamp(_settings.SoundVolume, 0.2, 1.0);
         VolumeSlider.IsEnabled = _settings.SoundEnabled;
         VolumeLabel.Text = $"{Math.Round(VolumeSlider.Value * 100):0}%";
         VolumeSlider.ValueChanged += VolumeSlider_ValueChanged;
         AutoStartCheckBox.IsChecked = StartupRegistration.IsEnabled();
-        if (Environment.GetCommandLineArgs().Contains("--autostart")) Loaded += (_, _) => { if (_connection is null) ConnectButton_Click(this, new RoutedEventArgs()); };
+        Loaded += (_, _) =>
+        {
+            if (_connection is null && int.TryParse(DeviceIdBox.Text.Trim(), out var id) && id > 0 && !string.IsNullOrWhiteSpace(SerialNumberBox.Text))
+                ConnectButton_Click(this, new RoutedEventArgs());
+        };
         Closed += async (_, _) => await DisconnectAsync();
     }
 
@@ -159,7 +167,11 @@ public partial class MainWindow : Window
         {
             SetOnline(online, online ? "在线" : "离线，正在重连…");
             AppendLog(online ? "WebSocket 已连接" : "WebSocket 已断开");
-            if (online) _ = ProcessPendingMessagesAsync(_messagePollCts?.Token ?? CancellationToken.None);
+            if (online)
+            {
+                _ = ProcessPendingMessagesAsync(_messagePollCts?.Token ?? CancellationToken.None);
+                _ = LoadDeviceConfigurationAsync();
+            }
         });
     }
 
@@ -209,11 +221,75 @@ public partial class MainWindow : Window
         finally { _messageGate.Release(); }
     }
 
+    private async Task LoadDeviceConfigurationAsync()
+    {
+        var api = _messageApi;
+        if (api is null) return;
+        try
+        {
+            var config = await api.GetConfigurationAsync(_messagePollCts?.Token ?? CancellationToken.None);
+            ApplyConfiguration(config);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { AppendLog("读取班级配置失败：" + error.Message); }
+    }
+
+    private void ApplyConfiguration(DeviceConfiguration config)
+    {
+        if (!config.Configured) { ConfigStatusText.Text = "尚未提交学校与班级名称，请填写后保存。"; return; }
+        SchoolNameBox.Text = config.SchoolName ?? "";
+        SchoolAddressBox.Text = config.SchoolAddress ?? "";
+        ClassNameBox.Text = config.ClassroomName ?? "";
+        _settings.SchoolName = SchoolNameBox.Text;
+        _settings.SchoolAddress = SchoolAddressBox.Text;
+        _settings.ClassName = ClassNameBox.Text;
+        _settings.Save();
+        ConfigStatusText.Text = $"已生效：{config.SchoolName} · {config.ClassroomName}";
+    }
+
+    private async void SaveClassConfigButton_Click(object sender, RoutedEventArgs e)
+    {
+        var api = _messageApi;
+        if (api is null) { ConfigStatusText.Text = "请先连接服务器后再提交。"; return; }
+        var school = SchoolNameBox.Text.Trim();
+        var address = SchoolAddressBox.Text.Trim();
+        var className = ClassNameBox.Text.Trim();
+        if (school.Length == 0 || className.Length == 0) { ConfigStatusText.Text = "请填写学校和班级名称。"; return; }
+        SaveClassConfigButton.IsEnabled = false;
+        ConfigStatusText.Text = "正在提交配置…";
+        try
+        {
+            var config = await api.SaveConfigurationAsync(school, className, address.Length == 0 ? null : address, _messagePollCts?.Token ?? CancellationToken.None);
+            ApplyConfiguration(config);
+            AppendLog($"班级配置已提交：{config.SchoolName} · {config.ClassroomName}");
+        }
+        catch (OperationCanceledException) { ConfigStatusText.Text = "已取消提交。"; }
+        catch (Exception error) { ConfigStatusText.Text = error.Message; AppendLog("提交班级配置失败：" + error.Message); }
+        finally { SaveClassConfigButton.IsEnabled = true; }
+    }
+
+    private void TestNotificationButton_Click(object sender, RoutedEventArgs e)
+    {
+        var content = TestContentBox.Text.Trim();
+        if (content.Length == 0) { TestStatusText.Text = "请填写通知内容。"; return; }
+        var level = (TestLevelBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "text";
+        var title = TestTitleBox.Text.Trim();
+        try
+        {
+            var window = new NotificationWindow(new DeviceMessage(0, title.Length == 0 ? null : title, content, level, null), TimeSpan.FromSeconds(3));
+            window.Show();
+            if (_settings.SoundEnabled) NotificationSound.Play(_settings.SoundVolume);
+            TestStatusText.Text = "已播放测试通知，仅显示 3 秒。";
+        }
+        catch (Exception error) { TestStatusText.Text = "播放失败：" + error.Message; }
+    }
+
     private void ShowMessage(DeviceMessage message)
     {
         MessageTitle.Text = string.IsNullOrWhiteSpace(message.Title) ? "新通知" : message.Title;
         MessageBody.Text = message.Content;
         MessagePanel.Visibility = Visibility.Visible;
+        MessageEmptyText.Visibility = Visibility.Collapsed;
         AppendLog($"收到消息 #{message.MessageId}：{(message.Title ?? "无标题")}");
         EnqueueNotification(message);
     }

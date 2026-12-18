@@ -8,12 +8,13 @@ public partial class NotificationWindow : Window
 {
     private readonly CancellationTokenSource _closeCts = new();
 
-    public NotificationWindow(DeviceMessage message)
+    public NotificationWindow(DeviceMessage message, TimeSpan? displayDuration = null)
     {
         InitializeComponent();
         var type = (message.MessageType ?? "").Trim().ToLowerInvariant();
         var banner = type == "text";
-        KindText.Text = type switch { "text" => "校讯桥 · 文本通知", "notice" => "校讯桥 · 公告", "reminder" => "校讯桥 · 提醒", _ => "校讯桥 · 新通知" };
+        var levelName = type switch { "text" => "普通通知", "notice" => "重要通知", "reminder" => "紧急通知", _ => "新通知" };
+        KindText.Text = "校讯桥 · " + levelName;
         KindText.Foreground = new SolidColorBrush(type switch
         {
             "notice" => Color.FromRgb(75, 96, 214),
@@ -22,8 +23,9 @@ public partial class NotificationWindow : Window
         });
         TitleText.Text = string.IsNullOrWhiteSpace(message.Title) ? "新通知" : message.Title;
         BodyText.Text = message.Content;
-        var seconds = banner ? 6 : 8;
-        HintText.Text = banner ? "文本通知 · 6 秒后自动关闭" : $"{(type == "reminder" ? "提醒" : "公告")} · 8 秒后自动关闭 · 点击屏幕关闭";
+        var seconds = displayDuration?.TotalSeconds ?? (banner ? 6 : 8);
+        var durationText = $"{seconds:0.#} 秒";
+        HintText.Text = banner ? $"{levelName} · {durationText}后自动关闭" : $"{levelName} · {durationText}后自动关闭 · 点击屏幕关闭";
         if (banner) ConfigureBanner();
         else ConfigureFullScreen();
 

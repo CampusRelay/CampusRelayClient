@@ -35,6 +35,18 @@ if (args.Contains("--startup-check"))
     return;
 }
 
+if (args.Contains("--config-check"))
+{
+    using var configApi = new DeviceMessageApi(new Uri("http://127.0.0.1:8000"), 1, "CR-DEMO-0001");
+    var before = await configApi.GetConfigurationAsync();
+    Console.WriteLine($"CONFIG_BEFORE configured={before.Configured} school={before.SchoolName} class={before.ClassroomName}");
+    var saved = await configApi.SaveConfigurationAsync("滨江实验中学", "客户端配置验收班", null);
+    Console.WriteLine($"CONFIG_SAVED school={saved.SchoolName} address={saved.SchoolAddress} class={saved.ClassroomName} classId={saved.ClassroomId}");
+    var again = await configApi.SaveConfigurationAsync("滨江实验中学", "客户端配置验收班", null);
+    Console.WriteLine($"CONFIG_IDEMPOTENT classId={again.ClassroomId} same={again.ClassroomId == saved.ClassroomId}");
+    return;
+}
+
 var uri = new Uri("ws://127.0.0.1:8000/devices/1/ws?serial_number=CR-DEMO-0001");
 var online = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 var pong = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

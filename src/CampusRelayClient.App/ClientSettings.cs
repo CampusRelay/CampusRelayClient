@@ -10,6 +10,9 @@ public sealed class ClientSettings
     public string SerialNumber { get; set; } = "";
     public bool SoundEnabled { get; set; } = true;
     public double SoundVolume { get; set; } = 0.8;
+    public string SchoolName { get; set; } = "";
+    public string SchoolAddress { get; set; } = "";
+    public string ClassName { get; set; } = "";
 
     public static string SettingsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
