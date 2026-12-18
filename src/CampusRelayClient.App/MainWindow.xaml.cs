@@ -8,6 +8,8 @@ public partial class MainWindow : Window
     private DeviceConnection? _connection;
     private DeviceMessageApi? _messageApi;
     private readonly SemaphoreSlim _messageGate = new(1, 1);
+    private readonly Queue<DeviceMessage> _notificationQueue = new();
+    private NotificationWindow? _notificationWindow;
     private readonly ClientSettings _settings;
 
     public MainWindow()
@@ -141,6 +143,33 @@ public partial class MainWindow : Window
         MessageBody.Text = message.Content;
         MessagePanel.Visibility = Visibility.Visible;
         AppendLog($"收到消息 #{message.MessageId}：{(message.Title ?? "无标题")}");
+        EnqueueNotification(message);
+    }
+
+    private void EnqueueNotification(DeviceMessage message)
+    {
+        _notificationQueue.Enqueue(message);
+        if (_notificationWindow is null) ShowNextNotification();
+    }
+
+    private void ShowNextNotification()
+    {
+        if (_notificationQueue.Count == 0) { _notificationWindow = null; return; }
+        var next = _notificationQueue.Dequeue();
+        try
+        {
+            var window = new NotificationWindow(next);
+            _notificationWindow = window;
+            window.Closed += (_, _) => { _notificationWindow = null; ShowNextNotification(); };
+            window.Show();
+            NotificationSound.Play();
+        }
+        catch (Exception error)
+        {
+            _notificationWindow = null;
+            AppendLog("显示醒目通知失败：" + error.Message);
+            ShowNextNotification();
+        }
     }
 
     private void SetOnline(bool online, string label)
