@@ -25,6 +25,11 @@ public partial class MainWindow : Window
     private bool _allowExit;
     private bool _trayTipShown;
     private bool _startupNoticeShown;
+    private readonly string _diagnosticLogPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CampusRelay", "logs", "client.log");
+    private DateTime _lastDiagnosticsUploadAt = DateTime.MinValue;
+    private ClientUpdateInfo? _pendingUpdate;
+    private string? _downloadedUpdatePath;
+    private bool _updateCheckRunning;
 
     public MainWindow()
     {
@@ -49,10 +54,13 @@ public partial class MainWindow : Window
         {
             Hide();
             if (_connection is null) ConnectButton_Click(this, new RoutedEventArgs());
+            _ = CheckForUpdatesAsync(silent: true);
         };
         Closing += OnMainWindowClosing;
         Closed += (_, _) => { _trayIcon?.Dispose(); _trayIcon = null; };
         InitializeTrayIcon();
+        VersionText.Text = $"当前版本 v{ClientUpdater.CurrentVersionText}";
+        AppendLog($"CampusRelay 教室端 v{ClientUpdater.CurrentVersionText} 已启动");
     }
 
     private void InitializeTrayIcon()
@@ -175,6 +183,7 @@ public partial class MainWindow : Window
         DisconnectButton.IsEnabled = true;
         AppendLog($"正在连接 {server.Authority} …");
         connection.Start();
+        _ = UploadDiagnosticsAsync("连接设备", force: true);
     }
 
     private async void DisconnectButton_Click(object sender, RoutedEventArgs e)
@@ -285,6 +294,7 @@ public partial class MainWindow : Window
             {
                 await Task.Delay(TimeSpan.FromSeconds(15), ct);
                 await ProcessPendingMessagesAsync(ct);
+                _ = UploadDiagnosticsAsync("定时上报");
             }
         }
         catch (OperationCanceledException) { }
@@ -391,9 +401,10 @@ public partial class MainWindow : Window
             ApplyConfiguration(config);
             SchoolPasswordBox.Password = "";
             AppendLog($"班级配置已提交：{config.SchoolName} · {config.ClassroomName}");
+            _ = UploadDiagnosticsAsync("班级配置已提交", force: true);
         }
         catch (OperationCanceledException) { ConfigStatusText.Text = "已取消提交。"; }
-        catch (Exception error) { ConfigStatusText.Text = error.Message; AppendLog("提交班级配置失败：" + error.Message); }
+        catch (Exception error) { ConfigStatusText.Text = error.Message; AppendLog("提交班级配置失败：" + error.Message); _ = UploadDiagnosticsAsync("班级配置提交失败", force: true); }
         finally { SaveClassConfigButton.IsEnabled = true; }
     }
 
@@ -411,7 +422,7 @@ public partial class MainWindow : Window
         var title = TestTitleBox.Text.Trim();
         try
         {
-            var window = new NotificationWindow(new DeviceMessage(0, title.Length == 0 ? null : title, content, level, null), TimeSpan.FromSeconds(3), _settings.FadeAnimationEnabled, level == "text" ? _settings.NotificationOpacityNormal : _settings.NotificationOpacityOther);
+            var window = new NotificationWindow(new DeviceMessage(0, title.Length == 0 ? null : title, content, level, null, SenderName: "本机测试"), TimeSpan.FromSeconds(3), _settings.FadeAnimationEnabled, level == "text" ? _settings.NotificationOpacityNormal : _settings.NotificationOpacityOther);
             window.Show();
             if (_settings.SoundEnabled) NotificationSound.Play(_settings.SoundVolume);
             TestStatusText.Text = "已播放测试通知，仅显示 3 秒。";
@@ -421,13 +432,13 @@ public partial class MainWindow : Window
 
     private void ShowMessage(DeviceMessage message)
     {
-        MessageTitle.Text = string.IsNullOrWhiteSpace(message.Title) ? "新通知" : message.Title;
+        MessageTitle.Text = message.DisplayTitle();
         MessageBody.Text = message.Content;
         var messageOpacity = message.MessageType == "text" ? _settings.NotificationOpacityNormal : _settings.NotificationOpacityOther;
         MessagePanel.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(Math.Clamp(messageOpacity, 60, 95) * 2.55), 30, 46, 82));
         MessagePanel.Visibility = Visibility.Visible;
         MessageEmptyText.Visibility = Visibility.Collapsed;
-        AppendLog($"收到消息 #{message.MessageId}：{(message.Title ?? "无标题")}");
+        AppendLog($"收到消息 #{message.MessageId}：{message.DisplayTitle()}");
         EnqueueNotification(message);
     }
 
@@ -471,5 +482,108 @@ public partial class MainWindow : Window
         if (LogBox.Text.Length > 0) LogBox.AppendText(Environment.NewLine);
         LogBox.AppendText($"[{DateTime.Now:HH:mm:ss}] {text}");
         LogBox.ScrollToEnd();
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_diagnosticLogPath)!);
+            File.AppendAllText(_diagnosticLogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {text}{Environment.NewLine}");
+            if (new FileInfo(_diagnosticLogPath).Length > 1_000_000) File.Move(_diagnosticLogPath, _diagnosticLogPath + ".old", true);
+        }
+        catch (Exception) { /* 日志写入失败不能阻止消息接收 */ }
+    }
+
+    private async Task UploadDiagnosticsAsync(string reason, bool force = false)
+    {
+        var api = _messageApi;
+        if (api is null) return;
+        if (!force && DateTime.UtcNow - _lastDiagnosticsUploadAt < TimeSpan.FromMinutes(5)) return;
+        _lastDiagnosticsUploadAt = DateTime.UtcNow;
+        try
+        {
+            var currentLog = Dispatcher.CheckAccess() ? LogBox.Text : Dispatcher.Invoke(() => LogBox.Text);
+            if (currentLog.Length > 48000) currentLog = currentLog[^48000..];
+            var logs = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] 上报原因：{reason}{Environment.NewLine}设备：{_settings.SchoolName} · {_settings.ClassName}{Environment.NewLine}{currentLog}";
+            await api.UploadDiagnosticsAsync(ClientUpdater.CurrentVersionText, logs, _messagePollCts?.Token ?? CancellationToken.None);
+            if (force) Dispatcher.Invoke(() => DiagnosticsStatusText.Text = $"诊断日志已上传 · {DateTime.Now:HH:mm:ss}");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            if (force) Dispatcher.Invoke(() => DiagnosticsStatusText.Text = "上传失败：" + error.Message);
+        }
+    }
+
+    private async void UploadDiagnosticsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_messageApi is null) { DiagnosticsStatusText.Text = "请先连接服务器。"; return; }
+        UploadDiagnosticsButton.IsEnabled = false;
+        DiagnosticsStatusText.Text = "正在上传诊断日志…";
+        try { await UploadDiagnosticsAsync("手动上传", force: true); }
+        finally { UploadDiagnosticsButton.IsEnabled = true; }
+    }
+
+    private async Task CheckForUpdatesAsync(bool silent)
+    {
+        if (_updateCheckRunning) return;
+        _updateCheckRunning = true;
+        CheckUpdateButton.IsEnabled = false;
+        if (!silent) UpdateStatusText.Text = "正在检查更新…";
+        try
+        {
+            var update = await ClientUpdater.CheckLatestAsync();
+            if (update is null)
+            {
+                _pendingUpdate = null;
+                _downloadedUpdatePath = null;
+                InstallUpdateButton.IsEnabled = false;
+                UpdateStatusText.Text = $"当前已是最新版本 v{ClientUpdater.CurrentVersionText}。";
+                return;
+            }
+            _pendingUpdate = update;
+            UpdateStatusText.Text = $"发现新版本 v{update.VersionText}，正在下载…";
+            var progress = new Progress<double>(value => UpdateStatusText.Text = $"正在下载 v{update.VersionText}… {value:P0}");
+            _downloadedUpdatePath = await ClientUpdater.DownloadAsync(update, progress);
+            UpdateStatusText.Text = $"新版本 v{update.VersionText} 已下载，点击“重启并更新”完成安装。";
+            InstallUpdateButton.IsEnabled = true;
+            if (silent) _trayIcon?.ShowBalloonTip(4000, "CampusRelay 新版本", $"v{update.VersionText} 已下载，打开设置可重启更新。", Forms.ToolTipIcon.Info);
+        }
+        catch (Exception error)
+        {
+            UpdateStatusText.Text = "检查更新失败：" + error.Message;
+        }
+        finally
+        {
+            _updateCheckRunning = false;
+            CheckUpdateButton.IsEnabled = true;
+        }
+    }
+
+    private async void CheckUpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        await CheckForUpdatesAsync(silent: false);
+    }
+
+    private async void InstallUpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingUpdate is null || _downloadedUpdatePath is null || !File.Exists(_downloadedUpdatePath))
+        {
+            UpdateStatusText.Text = "更新包不存在，请重新检查更新。";
+            return;
+        }
+        InstallUpdateButton.IsEnabled = false;
+        try
+        {
+            var zipPath = _downloadedUpdatePath;
+            _allowExit = true;
+            if (_trayIcon is not null) { _trayIcon.Visible = false; _trayIcon.Dispose(); _trayIcon = null; }
+            await DisconnectAsync();
+            ClientUpdater.StartApply(zipPath);
+            Close();
+        }
+        catch (Exception error)
+        {
+            _allowExit = false;
+            UpdateStatusText.Text = "启动更新失败：" + error.Message;
+            InstallUpdateButton.IsEnabled = true;
+        }
     }
 }

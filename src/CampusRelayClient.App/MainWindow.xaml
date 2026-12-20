@@ -207,6 +207,29 @@
                                 </DockPanel>
                             </StackPanel>
                         </Border>
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="客户端更新" Style="{StaticResource SectionTitle}" />
+                                <TextBlock x:Name="VersionText" Margin="0,8,0,0" Foreground="#1E2D4A" FontSize="14" FontWeight="SemiBold" />
+                                <TextBlock x:Name="UpdateStatusText" Margin="0,5,0,0" Foreground="#7C8BA1" TextWrapping="Wrap" Text="连接服务器后会自动检查更新。" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                                    <Button x:Name="CheckUpdateButton" Content="检查更新" Click="CheckUpdateButton_Click" />
+                                    <Button x:Name="InstallUpdateButton" Content="重启并更新" IsEnabled="False" Click="InstallUpdateButton_Click" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="诊断日志" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Margin="0,5,0,0" Foreground="#7C8BA1" Text="连接服务器后会自动上报最近运行日志；出现问题时可点击手动上传，管理员可在网页“诊断日志”查看。" TextWrapping="Wrap" />
+                                <DockPanel Margin="0,14,0,0">
+                                    <Button x:Name="UploadDiagnosticsButton" DockPanel.Dock="Right" Content="上传诊断日志" Click="UploadDiagnosticsButton_Click" />
+                                    <TextBlock x:Name="DiagnosticsStatusText" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="#75859C" TextWrapping="Wrap" Text="尚未手动上传诊断日志。" />
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

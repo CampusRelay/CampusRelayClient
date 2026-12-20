@@ -5,7 +5,16 @@ CampusRelay 的教室端客户端。
 > TIPS:这是CR的教室客户端，如果您是教师，请移步到[CampusRelay教师端](https://cr.orlyn.top)
 
 
+**当前版本：v1.0.3。**
+
 > **当前状态：WPF 客户端（WIP）。** 已有消息/设置双页界面、自动连接、WebSocket 连接与心跳重连、在线状态、消息拉取/ACK、分级置顶通知、提示音、学校/班级配置和通知测试。
+
+## v1.0.3 更新
+
+- 通知标题显示发送人名称：`发送人 - 原消息标题（通知等级）`；没有原消息标题时显示“新通知”，正文保持不变。
+- 自动更新：启动时自动检查 GitHub 最新 Release；发现新版本会下载 ZIP，在设置页点击「重启并更新」后退出、覆盖当前目录并重启。也可手动点击「检查更新」。
+- 诊断日志：运行日志写入 `%LocalAppData%\CampusRelay\logs\client.log`，连接服务器、提交配置后自动上报，并每 5 分钟定时上报一次最近日志；设置页可手动上传。管理员在网页「诊断日志」查看当前学校设备最近上报内容。
+
 
 ## 它要解决什么
 
@@ -28,6 +37,7 @@ CampusRelay 把通知从管理端送到每间教室的屏幕。Client 运行在�
 | 设备长连接 | `WS /devices/{device_id}/ws` |
 | 拉取待投递消息 | `GET /devices/{device_id}/messages` |
 | 回传确认 | `POST /devices/{device_id}/messages/{message_id}/ack` |
+| 诊断日志上报 | `POST /devices/{device_id}/diagnostics` |
 
 接口实现见 [CampusRelayServer](https://github.com/CampusRelay/CampusRelayServer)，本地启动后可访问 `/docs` 查看完整定义。
 

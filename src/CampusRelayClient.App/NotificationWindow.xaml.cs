@@ -20,7 +20,7 @@ public partial class NotificationWindow : Window
         InitializeComponent();
         var type = (message.MessageType ?? "").Trim().ToLowerInvariant();
         var banner = type == "text";
-        var levelName = type switch { "text" => "普通通知", "notice" => "重要通知", "reminder" => "紧急通知", _ => "新通知" };
+        var levelName = DeviceMessage.LevelName(type);
         KindText.Text = "校讯桥 · " + levelName;
         KindText.Foreground = new SolidColorBrush(type switch
         {
@@ -28,7 +28,7 @@ public partial class NotificationWindow : Window
             "reminder" => Color.FromRgb(177, 101, 15),
             _ => Color.FromRgb(16, 126, 90),
         });
-        TitleText.Text = string.IsNullOrWhiteSpace(message.Title) ? "新通知" : message.Title;
+        TitleText.Text = message.DisplayTitle();
         BodyText.Text = message.Content;
         var seconds = displayDuration?.TotalSeconds ?? Math.Clamp(message.DurationSeconds, 5, 10);
         var durationText = $"{seconds:0.#} 秒";

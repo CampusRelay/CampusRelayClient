@@ -1,6 +1,20 @@
 using CampusRelayClient.App;
 using System.Reflection;
 
+if (args.Contains("--version-check")) { Console.WriteLine("CLIENT_VERSION " + ClientUpdater.CurrentVersionText); return; }
+
+if (args.Contains("--title-check"))
+{
+    foreach (var (type, expected) in new[] { ("text", "普通通知"), ("notice", "重要通知"), ("reminder", "紧急通知") })
+    {
+        var title = new DeviceMessage(1, "放假通知", "正文", type, null, SenderName: "张老师").DisplayTitle();
+        Console.WriteLine("TITLE " + title);
+        if (title != $"张老师 - 放假通知（{expected}）") throw new Exception("unexpected title: " + title);
+    }
+    Console.WriteLine("TITLE_EMPTY " + new DeviceMessage(1, null, "正文", "text", null, SenderName: "张老师").DisplayTitle());
+    return;
+}
+
 if (args.Contains("--ui-preview"))
 {
     var kind = args.FirstOrDefault(a => a.StartsWith("--type="))?.Split('=', 2)[1] ?? "notice";
@@ -10,7 +24,7 @@ if (args.Contains("--ui-preview"))
         try
         {
             var app = new System.Windows.Application();
-            var window = new NotificationWindow(new DeviceMessage(0, "通知预览", "请各班同学注意：这是一次通知窗口预览。", kind, DateTime.Now.ToString("o")));
+            var window = new NotificationWindow(new DeviceMessage(0, "通知预览", "请各班同学注意：这是一次通知窗口预览。", kind, DateTime.Now.ToString("o"), SenderName: "预览老师"));
             window.Loaded += (_, _) => Console.WriteLine($"PREVIEW_SHOWN {kind} {window.ActualWidth}x{window.ActualHeight}");
             var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             timer.Tick += (_, _) => { timer.Stop(); window.Close(); app.Shutdown(); };
