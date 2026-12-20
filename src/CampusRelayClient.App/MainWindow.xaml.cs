@@ -541,7 +541,8 @@ public partial class MainWindow : Window
             _pendingUpdate = update;
             UpdateStatusText.Text = $"发现新版本 v{update.VersionText}，正在下载…";
             var progress = new Progress<double>(value => UpdateStatusText.Text = $"正在下载 v{update.VersionText}… {value:P0}");
-            _downloadedUpdatePath = await ClientUpdater.DownloadAsync(update, progress);
+            var downloadStatus = new Progress<string>(text => UpdateStatusText.Text = text);
+            _downloadedUpdatePath = await ClientUpdater.DownloadAsync(update, progress, downloadStatus);
             UpdateStatusText.Text = $"新版本 v{update.VersionText} 已下载，点击“重启并更新”完成安装。";
             InstallUpdateButton.IsEnabled = true;
             if (silent) _trayIcon?.ShowBalloonTip(4000, "CampusRelay 新版本", $"v{update.VersionText} 已下载，打开设置可重启更新。", Forms.ToolTipIcon.Info);
