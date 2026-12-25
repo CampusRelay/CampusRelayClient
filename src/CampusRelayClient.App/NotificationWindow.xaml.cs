@@ -12,11 +12,18 @@ public partial class NotificationWindow : Window
 {
     private readonly CancellationTokenSource _closeCts = new();
     private readonly bool _fadeAnimation;
+    private readonly bool _fullScreenRules;
+    private readonly bool _requiresConfirm;
+    private readonly Func<Task>? _confirmAction;
     private bool _closing;
+    private bool _ready;
+    private bool _confirming;
 
-    public NotificationWindow(DeviceMessage message, TimeSpan? displayDuration = null, bool fadeAnimation = true, int opacityPercent = -1)
+    public NotificationWindow(DeviceMessage message, TimeSpan? displayDuration = null, bool fadeAnimation = true, int opacityPercent = -1, Func<Task>? confirmAction = null, bool enforceFullScreenRules = true)
     {
         _fadeAnimation = fadeAnimation;
+        _confirmAction = confirmAction;
+        _fullScreenRules = enforceFullScreenRules && (message.MessageType ?? "").Trim().ToLowerInvariant() != "text";
         InitializeComponent();
         var type = (message.MessageType ?? "").Trim().ToLowerInvariant();
         var banner = type == "text";
@@ -31,8 +38,22 @@ public partial class NotificationWindow : Window
         TitleText.Text = message.DisplayTitle();
         BodyText.Text = message.Content;
         var seconds = displayDuration?.TotalSeconds ?? Math.Clamp(message.DurationSeconds, 5, 10);
-        var durationText = $"{seconds:0.#} 秒";
-        HintText.Text = banner ? $"{levelName} · {durationText}后自动关闭" : $"{levelName} · {durationText}后自动关闭 · 点击屏幕关闭";
+        _requiresConfirm = _fullScreenRules && message.RequiresConfirmation && confirmAction is not null;
+        ConfirmButton.Visibility = _requiresConfirm ? Visibility.Visible : Visibility.Collapsed;
+        if (_requiresConfirm)
+        {
+            ConfirmButton.IsEnabled = false;
+            ConfirmButton.Content = $"等待 {seconds:0.#} 秒…";
+            HintText.Text = $"强制展示倒计时中，{seconds:0.#} 秒后可以确认";
+        }
+        else if (_fullScreenRules)
+        {
+            HintText.Text = $"强制展示 {seconds:0.#} 秒，之后点击屏幕关闭";
+        }
+        else
+        {
+            HintText.Text = banner ? $"{levelName} · {seconds:0.#} 秒后自动关闭" : $"{levelName} · {seconds:0.#} 秒后自动关闭";
+        }
         var opacity = Math.Clamp(opacityPercent >= 60 ? opacityPercent : (banner ? 75 : 65), 60, 95);
         Card.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(opacity * 2.55), 255, 255, 255));
         if (banner) ConfigureBanner();
@@ -48,7 +69,23 @@ public partial class NotificationWindow : Window
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(seconds), _closeCts.Token);
-                if (IsVisible) BeginClose();
+                if (!IsVisible) return;
+                if (!_fullScreenRules)
+                {
+                    BeginClose();
+                    return;
+                }
+                _ready = true;
+                if (_requiresConfirm)
+                {
+                    ConfirmButton.Content = "确认收到";
+                    ConfirmButton.IsEnabled = true;
+                    HintText.Text = "请点击「确认收到」；确认网页端将显示已确认";
+                }
+                else
+                {
+                    HintText.Text = "强制展示已结束，点击屏幕关闭通知";
+                }
             }
             catch (OperationCanceledException) { }
         };
@@ -91,7 +128,29 @@ public partial class NotificationWindow : Window
 
     private void Window_MouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (_fullScreenRules && (!_ready || _requiresConfirm)) return;
         BeginClose();
+    }
+
+    private async void ConfirmButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_ready || !_requiresConfirm || _confirming || _confirmAction is null) return;
+        _confirming = true;
+        ConfirmButton.IsEnabled = false;
+        try
+        {
+            await _confirmAction();
+            HintText.Text = "已确认收到，正在关闭通知";
+            await Task.Delay(450, _closeCts.Token);
+            BeginClose();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            HintText.Text = "确认失败：" + error.Message;
+            ConfirmButton.IsEnabled = true;
+        }
+        finally { _confirming = false; }
     }
 
     private void BeginClose()

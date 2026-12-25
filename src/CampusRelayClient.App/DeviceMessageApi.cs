@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace CampusRelayClient.App;
 
-public sealed record DeviceMessage(int MessageId, string? Title, string Content, string MessageType, string? CreatedAt, int DurationSeconds = 5, string? SenderName = null)
+public sealed record DeviceMessage(int MessageId, string? Title, string Content, string MessageType, string? CreatedAt, int DurationSeconds = 5, string? SenderName = null, bool RequiresConfirmation = false)
 {
     public string DisplayTitle()
     {
@@ -74,7 +74,8 @@ public sealed class DeviceMessageApi : IDisposable
                 item.TryGetProperty("message_type", out var type) ? type.GetString() ?? "text" : "text",
                 item.TryGetProperty("created_at", out var created) && created.ValueKind == JsonValueKind.String ? created.GetString() : null,
                 item.TryGetProperty("duration_seconds", out var duration) && duration.ValueKind == JsonValueKind.Number ? duration.GetInt32() : 5,
-                item.TryGetProperty("sender_name", out var senderName) && senderName.ValueKind == JsonValueKind.String ? senderName.GetString() : null));
+                item.TryGetProperty("sender_name", out var senderName) && senderName.ValueKind == JsonValueKind.String ? senderName.GetString() : null,
+                item.TryGetProperty("requires_confirmation", out var required) && required.ValueKind == JsonValueKind.True));
         }
         return result;
     }
@@ -83,6 +84,12 @@ public sealed class DeviceMessageApi : IDisposable
     {
         using var response = await _http.PostAsync($"devices/{_deviceId}/messages/{messageId}/ack?{Query}", content: null, ct);
         response.EnsureSuccessStatusCode();
+    }
+
+    public async Task ConfirmAsync(int messageId, CancellationToken ct = default)
+    {
+        using var response = await _http.PostAsync($"devices/{_deviceId}/messages/{messageId}/confirm?{Query}", content: null, ct);
+        await EnsureSuccessAsync(response, ct);
     }
 
     public async Task UploadDiagnosticsAsync(string appVersion, string logs, CancellationToken ct = default)

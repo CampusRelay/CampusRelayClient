@@ -25,7 +25,8 @@ public partial class MainWindow : Window
     private bool _allowExit;
     private bool _trayTipShown;
     private bool _startupNoticeShown;
-    private readonly string _diagnosticLogPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CampusRelay", "logs", "client.log");
+    private static string LogsRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CampusRelay", "logs");
+    private static string DiagnosticLogPath => Path.Combine(LogsRoot, DateTime.Now.ToString("yyyy-MM"), DateTime.Now.ToString("yyyy-MM-dd") + ".log");
     private DateTime _lastDiagnosticsUploadAt = DateTime.MinValue;
     private ClientUpdateInfo? _pendingUpdate;
     private string? _downloadedUpdatePath;
@@ -35,6 +36,7 @@ public partial class MainWindow : Window
     {
         _settings = ClientSettings.Load();
         InitializeComponent();
+        RefreshDeviceInfo();
         ServerUrlBox.Text = _settings.ServerUrl;
         ClassNameBox.Text = _settings.ClassName;
         SoundCheckBox.IsChecked = _settings.SoundEnabled;
@@ -367,6 +369,7 @@ public partial class MainWindow : Window
         var trayText = $"CampusRelay · {config.SchoolName} · {config.ClassroomName}";
         if (_trayIcon is not null) _trayIcon.Text = trayText.Length > 63 ? trayText[..63] : trayText;
         ConfigStatusText.Text = $"已生效：{config.SchoolName} · {config.ClassroomName}";
+        RefreshDeviceInfo();
     }
 
     private void ShowStartupNotification(DeviceConfiguration config)
@@ -422,7 +425,7 @@ public partial class MainWindow : Window
         var title = TestTitleBox.Text.Trim();
         try
         {
-            var window = new NotificationWindow(new DeviceMessage(0, title.Length == 0 ? null : title, content, level, null, SenderName: "本机测试"), TimeSpan.FromSeconds(3), _settings.FadeAnimationEnabled, level == "text" ? _settings.NotificationOpacityNormal : _settings.NotificationOpacityOther);
+            var window = new NotificationWindow(new DeviceMessage(0, title.Length == 0 ? null : title, content, level, null, SenderName: "本机测试"), TimeSpan.FromSeconds(3), _settings.FadeAnimationEnabled, level == "text" ? _settings.NotificationOpacityNormal : _settings.NotificationOpacityOther, enforceFullScreenRules: false);
             window.Show();
             if (_settings.SoundEnabled) NotificationSound.Play(_settings.SoundVolume);
             TestStatusText.Text = "已播放测试通知，仅显示 3 秒。";
@@ -454,7 +457,10 @@ public partial class MainWindow : Window
         var next = _notificationQueue.Dequeue();
         try
         {
-            var window = new NotificationWindow(next, displayDuration: null, fadeAnimation: _settings.FadeAnimationEnabled, next.MessageType == "text" ? _settings.NotificationOpacityNormal : _settings.NotificationOpacityOther);
+            Func<Task>? confirmAction = next.RequiresConfirmation && next.MessageType != "text" && _messageApi is not null
+                ? () => _messageApi!.ConfirmAsync(next.MessageId, _messagePollCts?.Token ?? CancellationToken.None)
+                : null;
+            var window = new NotificationWindow(next, null, _settings.FadeAnimationEnabled, next.MessageType == "text" ? _settings.NotificationOpacityNormal : _settings.NotificationOpacityOther, confirmAction);
             _notificationWindow = window;
             window.Closed += (_, _) => { _notificationWindow = null; ShowNextNotification(); };
             window.Show();
@@ -484,9 +490,9 @@ public partial class MainWindow : Window
         LogBox.ScrollToEnd();
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_diagnosticLogPath)!);
-            File.AppendAllText(_diagnosticLogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {text}{Environment.NewLine}");
-            if (new FileInfo(_diagnosticLogPath).Length > 1_000_000) File.Move(_diagnosticLogPath, _diagnosticLogPath + ".old", true);
+            var logPath = DiagnosticLogPath;
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+            File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {text}{Environment.NewLine}");
         }
         catch (Exception) { /* 日志写入失败不能阻止消息接收 */ }
     }
@@ -519,6 +525,26 @@ public partial class MainWindow : Window
         DiagnosticsStatusText.Text = "正在上传诊断日志…";
         try { await UploadDiagnosticsAsync("手动上传", force: true); }
         finally { UploadDiagnosticsButton.IsEnabled = true; }
+    }
+
+    private void ClearLogsButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (Directory.Exists(LogsRoot)) Directory.Delete(LogsRoot, true);
+            Directory.CreateDirectory(LogsRoot);
+            LogBox.Clear();
+            DiagnosticsStatusText.Text = "本地日志已清除。";
+            AppendLog("本地日志已清除");
+            RefreshDeviceInfo();
+        }
+        catch (Exception error) { DiagnosticsStatusText.Text = "清除日志失败：" + error.Message; }
+    }
+
+    private void RefreshDeviceInfo()
+    {
+        if (DeviceInfoText is null) return;
+        DeviceInfoText.Text = $"客户端版本：v{ClientUpdater.CurrentVersionText}\n服务器地址：{_settings.ServerUrl}\n设备 ID：{_settings.DeviceId}\n设备序列号：{_settings.SerialNumber}\n学校：{_settings.SchoolName}\n班级：{_settings.ClassName}\n配置文件：{ClientSettings.SettingsPath}\n日志目录：{LogsRoot}";
     }
 
     private async Task CheckForUpdatesAsync(bool silent)

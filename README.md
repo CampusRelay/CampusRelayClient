@@ -5,11 +5,11 @@ CampusRelay 的教室端客户端。
 > TIPS:这是CR的教室客户端，如果您是教师，请移步到[CampusRelay教师端](https://cr.orlyn.top)
 
 
-**当前版本：v1.1.0。**
+**当前版本：v1.2.0。**
 
 > **当前状态：WPF 客户端（WIP）。** 已有消息/设置双页界面、自动连接、WebSocket 连接与心跳重连、在线状态、消息拉取/ACK、分级置顶通知、提示音、学校/班级配置和通知测试。
 
-## v1.1.0 更新
+## v1.2.0 更新
 
 - 通知标题显示发送人名称：`发送人 - 原消息标题（通知等级）`；没有原消息标题时显示“新通知”，正文保持不变。
 - 自动更新：启动时自动检查 GitHub 最新 Release；发现新版本会并发测速并选择下载线路（`download.orlyn.top` 本站直链、GitHub 官方、gh-proxy.com、gh.ddlc.top、gh-proxy.org、ghfile.geekertao.top），下载失败自动切换下一线路。设置页点击「重启并更新」后退出、覆盖当前目录并重启。
