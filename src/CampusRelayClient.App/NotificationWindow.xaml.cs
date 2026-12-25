@@ -68,7 +68,19 @@ public partial class NotificationWindow : Window
             }
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(seconds), _closeCts.Token);
+                if (_requiresConfirm)
+                {
+                    for (var remaining = Math.Max(1, (int)Math.Ceiling(seconds)); remaining > 0; remaining--)
+                    {
+                        ConfirmButton.Content = $"等待 {remaining} 秒…";
+                        HintText.Text = $"强制展示倒计时中，{remaining} 秒后可以确认";
+                        await Task.Delay(TimeSpan.FromSeconds(1), _closeCts.Token);
+                    }
+                }
+                else
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(seconds), _closeCts.Token);
+                }
                 if (!IsVisible) return;
                 if (!_fullScreenRules)
                 {

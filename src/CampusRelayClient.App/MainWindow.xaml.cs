@@ -37,6 +37,7 @@ public partial class MainWindow : Window
         _settings = ClientSettings.Load();
         InitializeComponent();
         RefreshDeviceInfo();
+        RefreshMessageHistory();
         ServerUrlBox.Text = _settings.ServerUrl;
         ClassNameBox.Text = _settings.ClassName;
         SoundCheckBox.IsChecked = _settings.SoundEnabled;
@@ -442,6 +443,8 @@ public partial class MainWindow : Window
         MessagePanel.Visibility = Visibility.Visible;
         MessageEmptyText.Visibility = Visibility.Collapsed;
         AppendLog($"收到消息 #{message.MessageId}：{message.DisplayTitle()}");
+        LocalMessageHistory.Append(message);
+        RefreshMessageHistory();
         EnqueueNotification(message);
     }
 
@@ -545,6 +548,14 @@ public partial class MainWindow : Window
     {
         if (DeviceInfoText is null) return;
         DeviceInfoText.Text = $"客户端版本：v{ClientUpdater.CurrentVersionText}\n服务器地址：{_settings.ServerUrl}\n设备 ID：{_settings.DeviceId}\n设备序列号：{_settings.SerialNumber}\n学校：{_settings.SchoolName}\n班级：{_settings.ClassName}\n配置文件：{ClientSettings.SettingsPath}\n日志目录：{LogsRoot}";
+    }
+
+    private void RefreshMessageHistory()
+    {
+        var records = LocalMessageHistory.Load().OrderByDescending(item => item.ReceivedAt).ToList();
+        MessageHistoryList.ItemsSource = records;
+        MessageHistorySummary.Text = $"共 {records.Count} 条";
+        MessageHistoryEmptyText.Visibility = records.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async Task CheckForUpdatesAsync(bool silent)

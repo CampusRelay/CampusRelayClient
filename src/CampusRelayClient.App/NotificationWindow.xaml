@@ -13,7 +13,26 @@
                 <TextBlock x:Name="BodyText" MaxHeight="460" FontSize="34" Foreground="#34425B" LineHeight="50" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
                 <Grid Margin="0,28,0,0">
                     <TextBlock x:Name="HintText" Text="8 秒后自动关闭 · 点击屏幕关闭" FontSize="16" Foreground="#8B95A8" HorizontalAlignment="Left" VerticalAlignment="Center" />
-                    <Button x:Name="ConfirmButton" Content="确认收到" Visibility="Collapsed" Click="ConfirmButton_Click" HorizontalAlignment="Right" Padding="24,10" FontSize="20" FontWeight="SemiBold" Background="#5265E6" Foreground="White" BorderThickness="0" Cursor="Hand" />
+                    <Button x:Name="ConfirmButton" Content="确认收到" Visibility="Collapsed" Click="ConfirmButton_Click" HorizontalAlignment="Right" Padding="28,13" FontSize="20" FontWeight="SemiBold" Foreground="White" BorderThickness="0" Cursor="Hand">
+                        <Button.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#6F7DF5" Offset="0" />
+                                <GradientStop Color="#4258D8" Offset="1" />
+                            </LinearGradientBrush>
+                        </Button.Background>
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="ConfirmBorder" CornerRadius="16" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ConfirmBorder" Property="Background" Value="#7886FF" /></Trigger>
+                                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="ConfirmBorder" Property="Background" Value="#3B4FC8" /></Trigger>
+                                    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="ConfirmBorder" Property="Background" Value="#465575" /><Setter Property="Foreground" Value="#B7C4DC" /></Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
                 </Grid>
             </StackPanel>
         </Border>
