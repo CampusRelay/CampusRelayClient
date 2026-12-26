@@ -108,7 +108,7 @@ public sealed class DeviceMessageApi : IDisposable
     public async Task<DeviceConfiguration> SaveConfigurationAsync(string className, CancellationToken ct = default)
     {
         using var content = new StringContent(JsonSerializer.Serialize(new { class_name = className }), Encoding.UTF8, "application/json");
-        using var response = await _http.PutAsync($"devices/{_deviceId}/configuration?{Query}", content, ct);
+        using var response = await _http.PutAsync($"devices/{_deviceId}/configuration", content, ct);
         await EnsureSuccessAsync(response, ct);
         return await ParseConfigurationAsync(response, ct);
     }
