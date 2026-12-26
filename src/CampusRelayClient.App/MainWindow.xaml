@@ -113,37 +113,24 @@
                     <StackPanel>
                         <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                             <StackPanel>
-                                <TextBlock Text="服务器连接" Style="{StaticResource SectionTitle}" />
-                                <TextBlock Margin="0,5,0,0" Foreground="#7C8BA1" Text="首次使用请填写学校管理员提供的一次性设备安装码和班级名称；设备密钥由服务器生成并只保存在本机，无需填写或管理设备 ID 和序列号。已经连接过的设备不需要再次填写安装码。" TextWrapping="Wrap" />
+                                <TextBlock Text="连接与教室绑定" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Margin="0,5,0,0" Foreground="#7C8BA1" Text="先填写服务器地址。首次连接还需要学校成员生成的 6 位设备安装码（字母和数字混合，不区分大小写）和班级名称，点击「连接并绑定」即可完成注册、绑定并连接。已授权设备无需再填安装码；连接后如需更换班级，修改班级名称并点击「更新班级绑定」。" TextWrapping="Wrap" />
                                 <Grid Margin="0,14,0,0">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="125" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" Grid.Column="0" Text="服务器地址" Style="{StaticResource FieldLabel}" />
                                     <TextBox x:Name="ServerUrlBox" Grid.Row="0" Grid.Column="1" Style="{StaticResource Input}" MaxLength="300" />
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,9,0,0" Text="设备安装码" Style="{StaticResource FieldLabel}" />
-                                    <TextBox x:Name="EnrollmentCodeBox" Grid.Row="1" Grid.Column="1" Margin="0,9,0,0" Style="{StaticResource Input}" MaxLength="200" />
+                                    <TextBlock x:Name="EnrollmentCodeLabel" Grid.Row="1" Grid.Column="0" Margin="0,9,0,0" Text="设备安装码" Style="{StaticResource FieldLabel}" />
+                                    <TextBox x:Name="EnrollmentCodeBox" Grid.Row="1" Grid.Column="1" Margin="0,9,0,0" Style="{StaticResource Input}" MaxLength="6" CharacterCasing="Upper" />
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Margin="0,9,0,0" Text="班级名称（唯一）" Style="{StaticResource FieldLabel}" />
+                                    <TextBox x:Name="ClassNameBox" Grid.Row="2" Grid.Column="1" Margin="0,9,0,0" Style="{StaticResource Input}" MaxLength="100" />
                                 </Grid>
+                                <TextBlock x:Name="ConfigStatusText" Margin="0,14,0,0" Foreground="#75859C" TextWrapping="Wrap" Text="请填写服务器地址和班级名称；首次连接还需要设备安装码。" />
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-                                    <Button x:Name="ConnectButton" Content="连接设备" Click="ConnectButton_Click" />
+                                    <Button x:Name="ConnectButton" Content="连接并绑定" Click="ConnectButton_Click" />
                                     <Button x:Name="DisconnectButton" Content="断开" Background="#6B7C95" IsEnabled="False" Click="DisconnectButton_Click" />
+                                    <Button x:Name="SaveClassConfigButton" Content="更新班级绑定" Visibility="Collapsed" Click="SaveClassConfigButton_Click" />
                                 </StackPanel>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource Card}" Margin="0,0,0,12">
-                            <StackPanel>
-                                <TextBlock Text="教室配置" Style="{StaticResource SectionTitle}" />
-                                <TextBlock Margin="0,5,0,0" Foreground="#7C8BA1" Text="学校由一次性设备安装码确定。连接成功后填写班级名称即可完成绑定；如需更换班级，重新填写班级名称并保存。" TextWrapping="Wrap" />
-                                <Grid Margin="0,14,0,0">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="125" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="班级名称（唯一）" Style="{StaticResource FieldLabel}" />
-                                    <TextBox x:Name="ClassNameBox" Grid.Row="0" Grid.Column="1" Style="{StaticResource Input}" MaxLength="100" />
-                                </Grid>
-                                <DockPanel Margin="0,14,0,0">
-                                    <Button x:Name="SaveClassConfigButton" DockPanel.Dock="Right" Content="保存并提交" Click="SaveClassConfigButton_Click" />
-                                    <TextBlock x:Name="ConfigStatusText" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="#75859C" TextWrapping="Wrap" Text="连接服务器后将自动读取当前配置。" />
-                                </DockPanel>
                             </StackPanel>
                         </Border>
 
@@ -155,7 +142,7 @@
                                     <Slider x:Name="VolumeSlider" Width="100" Margin="12,0,6,0" Minimum="0.2" Maximum="1" SmallChange="0.1" LargeChange="0.2" VerticalAlignment="Center" />
                                     <TextBlock x:Name="VolumeLabel" Width="36" VerticalAlignment="Center" Foreground="#75859C" FontSize="12" />
                                     <CheckBox x:Name="AutoStartCheckBox" Content="开机启动" Margin="24,0,0,0" VerticalAlignment="Center" Click="AutoStartCheckBox_Click" />
-                                    <CheckBox x:Name="FadeAnimationCheckBox" Content="渐显渐隐动画" Margin="24,0,0,0" VerticalAlignment="Center" Click="FadeAnimationCheckBox_Click" />
+                                    <CheckBox x:Name="FadeAnimationCheckBox" Content="通知过渡动效" Margin="24,0,0,0" VerticalAlignment="Center" Click="FadeAnimationCheckBox_Click" />
                                 </StackPanel>
                             </StackPanel>
                         </Border>

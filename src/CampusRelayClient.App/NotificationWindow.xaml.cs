@@ -18,6 +18,8 @@ public partial class NotificationWindow : Window
     private bool _closing;
     private bool _ready;
     private bool _confirming;
+    private ScaleTransform? _cardScale;
+    private TranslateTransform? _cardTranslate;
 
     public NotificationWindow(DeviceMessage message, TimeSpan? displayDuration = null, bool fadeAnimation = true, int opacityPercent = -1, Func<Task>? confirmAction = null, bool enforceFullScreenRules = true)
     {
@@ -59,12 +61,22 @@ public partial class NotificationWindow : Window
         if (banner) ConfigureBanner();
         else ConfigureFullScreen();
 
-        if (_fadeAnimation) Opacity = 0;
+        if (_fadeAnimation)
+        {
+            Opacity = 0;
+            Card.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
+            _cardScale = new ScaleTransform(_fullScreenRules ? 0.90 : 0.94, _fullScreenRules ? 0.90 : 0.94);
+            _cardTranslate = new TranslateTransform(0, _fullScreenRules ? 30 : -24);
+            var transform = new TransformGroup();
+            transform.Children.Add(_cardScale);
+            transform.Children.Add(_cardTranslate);
+            Card.RenderTransform = transform;
+        }
         Loaded += async (_, _) =>
         {
             if (_fadeAnimation)
             {
-                BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)));
+                PlayEntranceAnimation();
             }
             try
             {
@@ -102,6 +114,30 @@ public partial class NotificationWindow : Window
             catch (OperationCanceledException) { }
         };
         Closed += (_, _) => _closeCts.Cancel();
+    }
+
+    private void PlayEntranceAnimation()
+    {
+        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+        if (_cardScale is not null)
+        {
+            var ease = new BackEase { Amplitude = 0.07, EasingMode = EasingMode.EaseOut };
+            var duration = TimeSpan.FromMilliseconds(430);
+            _cardScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(_cardScale.ScaleX, 1, duration) { EasingFunction = ease });
+            _cardScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(_cardScale.ScaleY, 1, duration) { EasingFunction = ease });
+        }
+        if (_cardTranslate is not null)
+        {
+            var duration = TimeSpan.FromMilliseconds(460);
+            _cardTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(_cardTranslate.Y, 0, duration) { EasingFunction = new QuinticEase { EasingMode = EasingMode.EaseOut } });
+        }
+        var index = 0;
+        foreach (var element in new UIElement[] { KindText, TitleText, BodyText })
+        {
+            element.Opacity = 0;
+            element.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)) { BeginTime = TimeSpan.FromMilliseconds(70 + index * 75), EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+            index++;
+        }
     }
 
     private void ConfigureFullScreen()
@@ -175,8 +211,18 @@ public partial class NotificationWindow : Window
             Close();
             return;
         }
-        var fadeOut = new DoubleAnimation(Opacity, 0, TimeSpan.FromMilliseconds(220));
+        var fadeOut = new DoubleAnimation(Opacity, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
         fadeOut.Completed += (_, _) => Close();
         BeginAnimation(OpacityProperty, fadeOut);
+        if (_cardScale is not null)
+        {
+            var duration = TimeSpan.FromMilliseconds(180);
+            _cardScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(_cardScale.ScaleX, 0.97, duration) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } });
+            _cardScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(_cardScale.ScaleY, 0.97, duration) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } });
+        }
+        if (_cardTranslate is not null)
+        {
+            _cardTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(_cardTranslate.Y, _fullScreenRules ? 18 : -14, TimeSpan.FromMilliseconds(180)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } });
+        }
     }
 }

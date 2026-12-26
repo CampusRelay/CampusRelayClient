@@ -53,6 +53,7 @@ public partial class MainWindow : Window
         OtherOpacitySlider.ValueChanged += OtherOpacitySlider_ValueChanged;
         AutoStartCheckBox.IsChecked = StartupRegistration.IsEnabled();
         FadeAnimationCheckBox.IsChecked = _settings.FadeAnimationEnabled;
+        RefreshConnectionForm();
         Loaded += (_, _) =>
         {
             Hide();
@@ -64,6 +65,27 @@ public partial class MainWindow : Window
         InitializeTrayIcon();
         VersionText.Text = $"当前版本 v{ClientUpdater.CurrentVersionText}";
         AppendLog($"CampusRelay 教室端 v{ClientUpdater.CurrentVersionText} 已启动");
+    }
+
+    private bool HasDeviceIdentity()
+    {
+        return int.TryParse(_settings.DeviceId, out var id) && id > 0 && !string.IsNullOrWhiteSpace(_settings.DeviceSecret);
+    }
+
+    private void RefreshConnectionForm()
+    {
+        var firstRun = !HasDeviceIdentity();
+        var visibility = firstRun ? Visibility.Visible : Visibility.Collapsed;
+        EnrollmentCodeLabel.Visibility = visibility;
+        EnrollmentCodeBox.Visibility = visibility;
+        ConnectButton.Content = firstRun ? "连接并绑定" : "连接设备";
+        if (firstRun) SaveClassConfigButton.Visibility = Visibility.Collapsed;
+    }
+
+    private void SetConnectionMessage(string text, bool error = false)
+    {
+        ConfigStatusText.Text = text;
+        ConfigStatusText.Foreground = new SolidColorBrush(error ? Color.FromRgb(190, 54, 54) : Color.FromRgb(117, 133, 156));
     }
 
     private void InitializeTrayIcon()
@@ -134,6 +156,8 @@ public partial class MainWindow : Window
         if (!Uri.TryCreate(serverText, UriKind.Absolute, out var server)
             || (server.Scheme != Uri.UriSchemeHttp && server.Scheme != Uri.UriSchemeHttps))
         {
+            SetConnectionMessage("服务器地址必须是以 http:// 或 https:// 开头的完整地址。", true);
+            ServerUrlBox.Focus();
             AppendLog("服务器地址必须是以 http:// 或 https:// 开头的完整地址");
             return;
         }
@@ -144,6 +168,13 @@ public partial class MainWindow : Window
             _settings.SerialNumber = "";
             _settings.DeviceSecret = "";
             _settings.DeviceServerUrl = "";
+            _settings.SchoolName = "";
+            _settings.SchoolAddress = "";
+            _settings.ClassName = "";
+            ClassNameBox.Text = "";
+            EnrollmentCodeBox.Text = "";
+            RefreshConnectionForm();
+            SetConnectionMessage("服务器地址已变更，请使用新学校的设备安装码重新注册。", false);
         }
         _settings.ServerUrl = serverText;
         _settings.Save();
@@ -152,20 +183,30 @@ public partial class MainWindow : Window
             ConnectButton.IsEnabled = false;
             try
             {
-                var enrollmentCode = EnrollmentCodeBox.Text.Trim();
+                var enrollmentCode = EnrollmentCodeBox.Text.Trim().ToUpperInvariant();
                 var className = ClassNameBox.Text.Trim();
                 if (enrollmentCode.Length == 0)
                 {
-                    AppendLog("首次连接需要填写学校管理员提供的一次性设备安装码。");
+                    SetConnectionMessage("请填写学校成员生成的 6 位设备安装码（字母和数字混合）。", true);
+                    EnrollmentCodeBox.Focus();
+                    ConnectButton.IsEnabled = true;
+                    return;
+                }
+                if (enrollmentCode.Length != 6 || !enrollmentCode.All(char.IsAsciiLetterOrDigit))
+                {
+                    SetConnectionMessage("设备安装码应为 6 位字母和数字组合，不区分大小写。", true);
+                    EnrollmentCodeBox.Focus();
                     ConnectButton.IsEnabled = true;
                     return;
                 }
                 if (className.Length == 0)
                 {
-                    AppendLog("请先填写班级名称，再使用设备安装码连接。");
+                    SetConnectionMessage("请填写班级名称，再点击「连接并绑定」。", true);
+                    ClassNameBox.Focus();
                     ConnectButton.IsEnabled = true;
                     return;
                 }
+                SetConnectionMessage("正在用设备安装码注册并绑定班级…", false);
                 AppendLog("正在使用一次性设备安装码注册设备…");
                 var provisioned = await DeviceMessageApi.ProvisionAsync(server, enrollmentCode, className);
                 deviceId = provisioned.DeviceId;
@@ -178,16 +219,21 @@ public partial class MainWindow : Window
                 ClassNameBox.Text = _settings.ClassName;
                 EnrollmentCodeBox.Text = "";
                 _settings.Save();
+                RefreshConnectionForm();
+                SetConnectionMessage("设备注册并绑定成功，正在连接服务器…", false);
                 AppendLog($"设备注册成功并已绑定班级：{_settings.SchoolName} · {_settings.ClassName}");
             }
             catch (Exception error)
             {
                 ConnectButton.IsEnabled = true;
+                SetConnectionMessage("注册失败：" + error.Message, true);
                 AppendLog("设备注册失败：" + error.Message);
                 return;
             }
             if (_connection is not null) return;
         }
+        if (_connection is not null) return;
+        SetConnectionMessage("正在连接服务器…", false);
         _settings.SoundEnabled = SoundCheckBox.IsChecked == true;
         _settings.SoundVolume = VolumeSlider.Value;
         _settings.Save();
@@ -240,6 +286,8 @@ public partial class MainWindow : Window
         }
         ConnectButton.IsEnabled = true;
         DisconnectButton.IsEnabled = false;
+        SaveClassConfigButton.Visibility = Visibility.Collapsed;
+        SetConnectionMessage("已断开连接。可修改信息后重新连接。", false);
         SetOnline(false, "尚未连接");
     }
 
@@ -294,8 +342,14 @@ public partial class MainWindow : Window
             AppendLog(online ? "WebSocket 已连接" : "WebSocket 已断开");
             if (online)
             {
+                SaveClassConfigButton.Visibility = Visibility.Visible;
+                SetConnectionMessage("已连接服务器，正在读取班级绑定…", false);
                 _ = ProcessPendingMessagesAsync(_messagePollCts?.Token ?? CancellationToken.None);
                 _ = LoadDeviceSetupAsync();
+            }
+            else if (_connection is not null)
+            {
+                SetConnectionMessage("连接已断开，正在自动重连…", true);
             }
         });
     }
@@ -361,7 +415,7 @@ public partial class MainWindow : Window
         catch (Exception error)
         {
             AppendLog("读取班级配置失败：" + error.Message);
-            ConfigStatusText.Text = "读取班级配置失败：" + error.Message;
+            SetConnectionMessage("读取班级配置失败：" + error.Message, true);
         }
     }
 
@@ -369,7 +423,8 @@ public partial class MainWindow : Window
     {
         if (!config.Configured)
         {
-            ConfigStatusText.Text = "尚未绑定班级，请填写班级名称后点击保存。";
+            SaveClassConfigButton.Visibility = Visibility.Visible;
+            SetConnectionMessage("服务器已连接，但设备尚未绑定班级。请填写班级名称并点击「更新班级绑定」。", true);
             return;
         }
         ClassNameBox.Text = config.ClassroomName ?? "";
@@ -379,7 +434,8 @@ public partial class MainWindow : Window
         _settings.Save();
         var trayText = $"CampusRelay · {config.SchoolName} · {config.ClassroomName}";
         if (_trayIcon is not null) _trayIcon.Text = trayText.Length > 63 ? trayText[..63] : trayText;
-        ConfigStatusText.Text = $"已生效：{config.SchoolName} · {config.ClassroomName}";
+        SetConnectionMessage($"已连接并绑定：{config.SchoolName} · {config.ClassroomName}");
+        ConfigStatusText.Foreground = new SolidColorBrush(Color.FromRgb(19, 132, 95));
         RefreshDeviceInfo();
     }
 
@@ -401,11 +457,11 @@ public partial class MainWindow : Window
     private async void SaveClassConfigButton_Click(object sender, RoutedEventArgs e)
     {
         var api = _messageApi;
-        if (api is null) { ConfigStatusText.Text = "请先连接服务器后再提交。"; return; }
+        if (api is null) { SetConnectionMessage("请先连接设备，再更新班级绑定。", true); return; }
         var className = ClassNameBox.Text.Trim();
-        if (className.Length == 0) { ConfigStatusText.Text = "请填写班级名称。"; return; }
+        if (className.Length == 0) { SetConnectionMessage("请填写班级名称。", true); ClassNameBox.Focus(); return; }
         SaveClassConfigButton.IsEnabled = false;
-        ConfigStatusText.Text = "正在保存班级配置…";
+        SetConnectionMessage("正在保存班级配置…", false);
         try
         {
             var config = await api.SaveConfigurationAsync(className, _messagePollCts?.Token ?? CancellationToken.None);
@@ -413,8 +469,8 @@ public partial class MainWindow : Window
             AppendLog($"班级配置已提交：{config.SchoolName} · {config.ClassroomName}");
             _ = UploadDiagnosticsAsync("班级配置已提交", force: true);
         }
-        catch (OperationCanceledException) { ConfigStatusText.Text = "已取消提交。"; }
-        catch (Exception error) { ConfigStatusText.Text = error.Message; AppendLog("提交班级配置失败：" + error.Message); _ = UploadDiagnosticsAsync("班级配置提交失败", force: true); }
+        catch (OperationCanceledException) { SetConnectionMessage("已取消提交。", true); }
+        catch (Exception error) { SetConnectionMessage(error.Message, true); AppendLog("提交班级配置失败：" + error.Message); _ = UploadDiagnosticsAsync("班级配置提交失败", force: true); }
         finally { SaveClassConfigButton.IsEnabled = true; }
     }
 
