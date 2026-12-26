@@ -6,6 +6,7 @@ on:
       - "src/**"
       - "tests/**"
       - "**/*.csproj"
+      - "global.json"
       - "**/*.sln"
       - "**/*.slnx"
       - ".github/workflows/client-ci.yml"
@@ -14,6 +15,7 @@ on:
       - "src/**"
       - "tests/**"
       - "**/*.csproj"
+      - "global.json"
       - "**/*.sln"
       - "**/*.slnx"
       - ".github/workflows/client-ci.yml"
@@ -38,6 +40,11 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
+
+      - name: Show .NET SDK
+        run: |
+          dotnet --version
+          dotnet --list-sdks
 
       - name: Restore projects
         run: |

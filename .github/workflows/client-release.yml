@@ -49,6 +49,11 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
+      - name: Show .NET SDK
+        run: |
+          dotnet --version
+          dotnet --list-sdks
+
       - name: Restore projects
         run: |
           dotnet restore src/CampusRelayClient.App/CampusRelayClient.App.csproj
