@@ -40,6 +40,9 @@ public partial class MainWindow : Window
         RefreshMessageHistory();
         ServerUrlBox.Text = _settings.ServerUrl;
         ClassNameBox.Text = _settings.ClassName;
+        ServerUrlBox.TextChanged += ConnectionInput_TextChanged;
+        EnrollmentCodeBox.TextChanged += ConnectionInput_TextChanged;
+        ClassNameBox.TextChanged += ConnectionInput_TextChanged;
         SoundCheckBox.IsChecked = _settings.SoundEnabled;
         VolumeSlider.Value = Math.Clamp(_settings.SoundVolume, 0.2, 1.0);
         VolumeSlider.IsEnabled = _settings.SoundEnabled;
@@ -83,10 +86,19 @@ public partial class MainWindow : Window
         if (firstRun) SaveClassConfigButton.Visibility = Visibility.Collapsed;
     }
 
+    private bool _connectionMessageIsError;
+
     private void SetConnectionMessage(string text, bool error = false)
     {
+        _connectionMessageIsError = error;
         ConfigStatusText.Text = text;
         ConfigStatusText.Foreground = new SolidColorBrush(error ? Color.FromRgb(190, 54, 54) : Color.FromRgb(117, 133, 156));
+    }
+
+    private void ConnectionInput_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_connectionMessageIsError && _connection != null) SetConnectionMessage("修改完成后，点击「更新班级绑定」。", false);
+        else if (_connectionMessageIsError && _connection == null) SetConnectionMessage("修改完成后，点击「连接并绑定」。", false);
     }
 
     private void InitializeTrayIcon()
@@ -163,7 +175,7 @@ public partial class MainWindow : Window
             return;
         }
         var serverKey = serverText.TrimEnd('/');
-        if (!string.Equals(_settings.DeviceServerUrl.TrimEnd('/'), serverKey, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(_settings.ServerUrl.TrimEnd('/'), serverKey, StringComparison.OrdinalIgnoreCase))
         {
             _settings.DeviceId = "";
             _settings.SerialNumber = "";
