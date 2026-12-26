@@ -79,6 +79,7 @@ public partial class MainWindow : Window
         EnrollmentCodeLabel.Visibility = visibility;
         EnrollmentCodeBox.Visibility = visibility;
         ConnectButton.Content = firstRun ? "连接并绑定" : "连接设备";
+        ResetDeviceButton.Visibility = firstRun ? Visibility.Collapsed : Visibility.Visible;
         if (firstRun) SaveClassConfigButton.Visibility = Visibility.Collapsed;
     }
 
@@ -396,7 +397,12 @@ public partial class MainWindow : Window
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception error)
         {
-            Dispatcher.Invoke(() => AppendLog("拉取或确认消息失败：" + error.Message));
+            var unauthorized = error.Message.Contains("(401");
+            Dispatcher.Invoke(() =>
+            {
+                AppendLog("拉取或确认消息失败：" + error.Message);
+                if (unauthorized) SetConnectionMessage("设备身份已失效（可能已在后台被删除或停用）。请点击「重新注册设备」，再填写新的 6 位设备安装码。", true);
+            });
         }
         finally { _messageGate.Release(); }
     }
@@ -472,6 +478,31 @@ public partial class MainWindow : Window
         catch (OperationCanceledException) { SetConnectionMessage("已取消提交。", true); }
         catch (Exception error) { SetConnectionMessage(error.Message, true); AppendLog("提交班级配置失败：" + error.Message); _ = UploadDiagnosticsAsync("班级配置提交失败", force: true); }
         finally { SaveClassConfigButton.IsEnabled = true; }
+    }
+
+    private async void ResetDeviceButton_Click(object sender, RoutedEventArgs e)
+    {
+        var answer = System.Windows.MessageBox.Show(
+            this,
+            "将清除本机保存的设备身份和密钥，并断开当前连接。之后必须使用新的 6 位设备安装码重新注册，继续吗？",
+            "重新注册设备",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.Yes) return;
+        if (_connection is not null) await DisconnectAsync();
+        _settings.DeviceId = "";
+        _settings.SerialNumber = "";
+        _settings.DeviceSecret = "";
+        _settings.DeviceServerUrl = "";
+        _settings.SchoolName = "";
+        _settings.SchoolAddress = "";
+        _settings.ClassName = "";
+        _settings.Save();
+        EnrollmentCodeBox.Text = "";
+        ClassNameBox.Text = "";
+        RefreshConnectionForm();
+        SetConnectionMessage("旧设备身份已清除。请输入学校成员生成的 6 位设备安装码和班级名称，再点击「连接并绑定」。", false);
+        EnrollmentCodeBox.Focus();
     }
 
     private void FadeAnimationCheckBox_Click(object sender, RoutedEventArgs e)
