@@ -11,6 +11,7 @@ public sealed class DeviceConnection : IAsyncDisposable
     private readonly string _deviceSecret;
     private readonly TimeSpan _heartbeatInterval;
     private readonly TimeSpan _maxReconnectDelay;
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
     private readonly CancellationTokenSource _cts = new();
     private ClientWebSocket? _socket;
     private Task? _loop;
@@ -44,7 +45,9 @@ public sealed class DeviceConnection : IAsyncDisposable
             try
             {
                 socket.Options.SetRequestHeader("Authorization", "Bearer " + _deviceSecret);
-                await socket.ConnectAsync(_uri, ct);
+                using var connectAttempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                connectAttempt.CancelAfter(ConnectTimeout);
+                await socket.ConnectAsync(_uri, connectAttempt.Token);
                 _socket = socket;
                 SetOnline(true);
                 retryDelay = TimeSpan.FromSeconds(1);

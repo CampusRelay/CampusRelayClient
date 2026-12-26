@@ -129,7 +129,7 @@
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
                                     <Button x:Name="ConnectButton" Content="连接并绑定" Click="ConnectButton_Click" />
                                     <Button x:Name="DisconnectButton" Content="断开" Background="#6B7C95" IsEnabled="False" Click="DisconnectButton_Click" />
-                                    <Button x:Name="ResetDeviceButton" Content="重新注册设备" Visibility="Collapsed" Click="ResetDeviceButton_Click" />
+                                    <Button x:Name="ResetDeviceButton" Content="重新绑定设备" Visibility="Collapsed" Click="ResetDeviceButton_Click" />
                                     <Button x:Name="SaveClassConfigButton" Content="更新班级绑定" Visibility="Collapsed" Click="SaveClassConfigButton_Click" />
                                 </StackPanel>
                             </StackPanel>

@@ -13,6 +13,8 @@ namespace CampusRelayClient.App;
 public partial class MainWindow : Window
 {
     private DeviceConnection? _connection;
+    private CancellationTokenSource? _connectTimeoutCts;
+    private static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(15);
     private DeviceMessageApi? _messageApi;
     private readonly SemaphoreSlim _messageGate = new(1, 1);
     private readonly Queue<DeviceMessage> _notificationQueue = new();
@@ -87,6 +89,39 @@ public partial class MainWindow : Window
     }
 
     private bool _connectionMessageIsError;
+
+    private void BeginConnectionTimeoutWatchdog()
+    {
+        StopConnectionTimeoutWatchdog();
+        if (_connection is null) return;
+        var connection = _connection;
+        var timeout = ConnectionTimeout.TotalSeconds;
+        var cts = new CancellationTokenSource();
+        _connectTimeoutCts = cts;
+        _ = Task.Run(async () =>
+        {
+            try { await Task.Delay(ConnectionTimeout, cts.Token); }
+            catch (OperationCanceledException) { return; }
+            Dispatcher.Invoke(() =>
+            {
+                if (cts.IsCancellationRequested || !ReferenceEquals(_connection, connection) || connection.IsOnline) return;
+                SetConnectionMessage($"连接服务器超时（{timeout:0} 秒），正在自动重试…请检查网络或服务器地址。", true);
+                AppendLog($"连接服务器超时（{timeout:0} 秒），正在自动重试。");
+            });
+        });
+    }
+
+    private void StopConnectionTimeoutWatchdog()
+    {
+        var cts = _connectTimeoutCts;
+        _connectTimeoutCts = null;
+        if (cts is null) return;
+        try { cts.Cancel(); cts.Dispose(); } catch (ObjectDisposedException) { }
+    }
+
+    private static bool IsTimeoutException(Exception error) =>
+        error is OperationCanceledException or TimeoutException
+        || error.InnerException is TimeoutException or OperationCanceledException;
 
     private void SetConnectionMessage(string text, bool error = false)
     {
@@ -187,7 +222,7 @@ public partial class MainWindow : Window
             ClassNameBox.Text = "";
             EnrollmentCodeBox.Text = "";
             RefreshConnectionForm();
-            SetConnectionMessage("服务器地址已变更，请使用新学校的设备安装码重新注册。", false);
+            SetConnectionMessage("服务器地址已变更，请使用新学校的设备安装码重新绑定。", false);
         }
         _settings.ServerUrl = serverText;
         _settings.Save();
@@ -236,6 +271,23 @@ public partial class MainWindow : Window
                 SetConnectionMessage("设备注册并绑定成功，正在连接服务器…", false);
                 AppendLog($"设备注册成功并已绑定班级：{_settings.SchoolName} · {_settings.ClassName}");
             }
+            catch (Exception error) when (IsTimeoutException(error))
+            {
+                ConnectButton.IsEnabled = true;
+                _settings.DeviceId = "";
+                _settings.SerialNumber = "";
+                _settings.DeviceSecret = "";
+                _settings.DeviceServerUrl = "";
+                _settings.SchoolName = "";
+                _settings.SchoolAddress = "";
+                _settings.Save();
+                EnrollmentCodeBox.Text = "";
+                RefreshConnectionForm();
+                SetConnectionMessage("绑定超时：已自动切换到「重新绑定设备」，请重新生成并输入新的 6 位设备安装码后再试。若提示班级被占用，请先在网页设备管理删除刚才超时的设备。", true);
+                EnrollmentCodeBox.Focus();
+                AppendLog("设备绑定超时，已清空安装码并要求重新输入。");
+                return;
+            }
             catch (Exception error)
             {
                 ConnectButton.IsEnabled = true;
@@ -265,6 +317,7 @@ public partial class MainWindow : Window
         DisconnectButton.IsEnabled = true;
         AppendLog($"正在连接 {server.Authority} …");
         connection.Start();
+        BeginConnectionTimeoutWatchdog();
         _ = UploadDiagnosticsAsync("连接设备", force: true);
     }
 
@@ -285,6 +338,7 @@ public partial class MainWindow : Window
     {
         var connection = _connection;
         _connection = null;
+        StopConnectionTimeoutWatchdog();
         if (_messagePollCts is not null)
         {
             _messagePollCts.Cancel();
@@ -363,6 +417,7 @@ public partial class MainWindow : Window
             AppendLog(online ? "WebSocket 已连接" : "WebSocket 已断开");
             if (online)
             {
+                StopConnectionTimeoutWatchdog();
                 SaveClassConfigButton.Visibility = Visibility.Visible;
                 SetConnectionMessage("已连接服务器，正在读取班级绑定…", false);
                 _ = ProcessPendingMessagesAsync(_messagePollCts?.Token ?? CancellationToken.None);
@@ -371,6 +426,7 @@ public partial class MainWindow : Window
             else if (_connection is not null)
             {
                 SetConnectionMessage("连接已断开，正在自动重连…", true);
+                BeginConnectionTimeoutWatchdog();
             }
         });
     }
@@ -421,7 +477,7 @@ public partial class MainWindow : Window
             Dispatcher.Invoke(() =>
             {
                 AppendLog("拉取或确认消息失败：" + error.Message);
-                if (unauthorized) SetConnectionMessage("设备身份已失效（可能已在后台被删除或停用）。请点击「重新注册设备」，再填写新的 6 位设备安装码。", true);
+                if (unauthorized) SetConnectionMessage("设备身份已失效（可能已在后台被删除或停用）。请点击「重新绑定设备」，再填写新的 6 位设备安装码。", true);
             });
         }
         finally { _messageGate.Release(); }
@@ -509,8 +565,8 @@ public partial class MainWindow : Window
     {
         var answer = System.Windows.MessageBox.Show(
             this,
-            "将清除本机保存的设备身份和密钥，并断开当前连接。之后必须使用新的 6 位设备安装码重新注册，继续吗？",
-            "重新注册设备",
+            "将清除本机保存的设备身份和密钥，并断开当前连接。之后必须使用新的 6 位设备安装码重新绑定，继续吗？",
+            "重新绑定设备",
             MessageBoxButton.YesNo,
             MessageBoxImage.Warning);
         if (answer != MessageBoxResult.Yes) return;

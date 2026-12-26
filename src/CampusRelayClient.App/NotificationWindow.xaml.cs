@@ -30,7 +30,7 @@ public partial class NotificationWindow : Window
         var type = (message.MessageType ?? "").Trim().ToLowerInvariant();
         var banner = type == "text";
         var levelName = DeviceMessage.LevelName(type);
-        KindText.Text = "校讯桥 · " + levelName;
+        KindText.Text = "CampusRelay · " + levelName;
         KindText.Foreground = new SolidColorBrush(type switch
         {
             "notice" => Color.FromRgb(75, 96, 214),

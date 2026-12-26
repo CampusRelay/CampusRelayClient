@@ -8,7 +8,7 @@
         <Border x:Name="Card" Width="960" Margin="40" Padding="48,40" CornerRadius="24" Background="#A6FFFFFF" BorderBrush="#66FFFFFF"
                 HorizontalAlignment="Center" VerticalAlignment="Center">
             <StackPanel>
-                <TextBlock x:Name="KindText" Text="校讯桥 · 新通知" FontSize="20" FontWeight="SemiBold" Foreground="#5969DC" />
+                <TextBlock x:Name="KindText" Text="CampusRelay · 新通知" FontSize="20" FontWeight="SemiBold" Foreground="#5969DC" />
                 <TextBlock x:Name="TitleText" Margin="0,16,0,12" FontSize="42" FontWeight="Bold" Foreground="#1F2A44" TextWrapping="Wrap" />
                 <TextBlock x:Name="BodyText" MaxHeight="460" FontSize="34" Foreground="#34425B" LineHeight="50" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
                 <Grid Margin="0,28,0,0">
