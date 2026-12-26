@@ -9,6 +9,7 @@ public sealed class ClientSettings
     public string DeviceId { get; set; } = "";
     public string DeviceServerUrl { get; set; } = "";
     public string SerialNumber { get; set; } = "";
+    public string DeviceSecret { get; set; } = "";
     public bool SoundEnabled { get; set; } = true;
     public double SoundVolume { get; set; } = 0.8;
     public string SchoolName { get; set; } = "";

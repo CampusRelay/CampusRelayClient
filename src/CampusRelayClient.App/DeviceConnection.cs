@@ -8,6 +8,7 @@ namespace CampusRelayClient.App;
 public sealed class DeviceConnection : IAsyncDisposable
 {
     private readonly Uri _uri;
+    private readonly string _deviceSecret;
     private readonly TimeSpan _heartbeatInterval;
     private readonly TimeSpan _maxReconnectDelay;
     private readonly CancellationTokenSource _cts = new();
@@ -19,9 +20,10 @@ public sealed class DeviceConnection : IAsyncDisposable
     public event Action<bool>? OnlineChanged;
     public event Action<string>? TextReceived;
 
-    public DeviceConnection(Uri uri, TimeSpan? heartbeatInterval = null, TimeSpan? maxReconnectDelay = null)
+    public DeviceConnection(Uri uri, string deviceSecret, TimeSpan? heartbeatInterval = null, TimeSpan? maxReconnectDelay = null)
     {
         _uri = uri;
+        _deviceSecret = deviceSecret;
         _heartbeatInterval = heartbeatInterval ?? TimeSpan.FromSeconds(25);
         _maxReconnectDelay = maxReconnectDelay ?? TimeSpan.FromSeconds(30);
     }
@@ -41,6 +43,7 @@ public sealed class DeviceConnection : IAsyncDisposable
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
             try
             {
+                socket.Options.SetRequestHeader("Authorization", "Bearer " + _deviceSecret);
                 await socket.ConnectAsync(_uri, ct);
                 _socket = socket;
                 SetOnline(true);

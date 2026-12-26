@@ -52,46 +52,48 @@ if (args.Contains("--startup-check"))
 if (args.Contains("--config-check"))
 {
     var server = new Uri("http://127.0.0.1:8000");
-    var provisioned = await DeviceMessageApi.ProvisionAsync(server);
-    Console.WriteLine($"PROVISIONED id={provisioned.DeviceId} serialPrefix={provisioned.SerialNumber[..5]} name={provisioned.Name}");
-    var unboundOnline = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-    await using var unboundConnection = new DeviceConnection(new Uri($"ws://127.0.0.1:8000/devices/{provisioned.DeviceId}/ws?serial_number={Uri.EscapeDataString(provisioned.SerialNumber)}"), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2));
-    unboundConnection.OnlineChanged += value => { if (value) unboundOnline.TrySetResult(true); };
-    unboundConnection.Start();
-    await unboundOnline.Task.WaitAsync(TimeSpan.FromSeconds(5));
-    Console.WriteLine("UNBOUND_WS_ONLINE");
-    await unboundConnection.DisposeAsync();
-    using var configApi = new DeviceMessageApi(server, provisioned.DeviceId, provisioned.SerialNumber);
-    var schools = await configApi.GetSchoolsAsync();
-    Console.WriteLine($"SCHOOLS count={schools.Count} first={schools.FirstOrDefault()?.Display}");
-    Console.WriteLine("ADDRESSES " + string.Join(" | ", schools.Select(school => $"{school.Name} @ {school.Address}")));
-    var chosen = schools.FirstOrDefault(school => school.Name == "滨江实验中学") ?? schools.First();
+    var enrollmentCode = args.FirstOrDefault(a => a.StartsWith("--enrollment-code="))?.Split('=', 2)[1]
+        ?? Environment.GetEnvironmentVariable("CAMPUSRELAY_ENROLLMENT_CODE")
+        ?? throw new InvalidOperationException("Set --enrollment-code=<one-time school code> or CAMPUSRELAY_ENROLLMENT_CODE.");
+    var provisioned = await DeviceMessageApi.ProvisionAsync(server, enrollmentCode, "客户端配置验收班");
+    Console.WriteLine($"PROVISIONED id={provisioned.DeviceId} serialPrefix={provisioned.SerialNumber[..5]} name={provisioned.Name} school={provisioned.SchoolName}");
+    await using var connection = new DeviceConnection(new Uri($"ws://127.0.0.1:8000/devices/{provisioned.DeviceId}/ws"), provisioned.DeviceSecret, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2));
+    var online = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    connection.OnlineChanged += value => { if (value) online.TrySetResult(true); };
+    connection.Start();
+    await online.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    Console.WriteLine("AUTHENTICATED_WS_ONLINE");
+    await connection.DisposeAsync();
+    using var configApi = new DeviceMessageApi(server, provisioned.DeviceId, provisioned.DeviceSecret);
+    var readBack = await configApi.GetConfigurationAsync();
+    Console.WriteLine($"CONFIG_READBACK configured={readBack.Configured} school={readBack.SchoolName} class={readBack.ClassroomName}");
+    var saved = await configApi.SaveConfigurationAsync("客户端配置验收班");
+    Console.WriteLine($"CONFIG_SAVED school={saved.SchoolName} class={saved.ClassroomName} classId={saved.ClassroomId}");
+    var again = await configApi.SaveConfigurationAsync("客户端配置验收班");
+    Console.WriteLine($"CONFIG_IDEMPOTENT classId={again.ClassroomId} same={again.ClassroomId == saved.ClassroomId}");
     try
     {
-        await configApi.SaveConfigurationAsync(chosen.SetupToken, "wrong-password", "密码校验测试班");
-        Console.WriteLine("PASSWORD_GUARD_FAILED");
+        using var badApi = new DeviceMessageApi(server, provisioned.DeviceId, "invalid-device-secret");
+        await badApi.GetConfigurationAsync();
+        Console.WriteLine("DEVICE_SECRET_GUARD_FAILED");
     }
-    catch (InvalidOperationException error) { Console.WriteLine("PASSWORD_REJECTED " + error.Message); }
-    var saved = await configApi.SaveConfigurationAsync(chosen.SetupToken, "3", "客户端配置验收班");
-    Console.WriteLine($"CONFIG_SAVED school={saved.SchoolName} address={saved.SchoolAddress} class={saved.ClassroomName} classId={saved.ClassroomId}");
-    var again = await configApi.SaveConfigurationAsync(chosen.SetupToken, "3", "客户端配置验收班");
-    Console.WriteLine($"CONFIG_IDEMPOTENT classId={again.ClassroomId} same={again.ClassroomId == saved.ClassroomId}");
-    var readBack = await configApi.GetConfigurationAsync();
-    Console.WriteLine($"CONFIG_READBACK configured={readBack.Configured} school={readBack.SchoolName} token={readBack.SchoolToken is { Length: > 0 }} class={readBack.ClassroomName}");
+    catch (InvalidOperationException error) { Console.WriteLine("DEVICE_SECRET_REJECTED " + error.Message); }
     return;
 }
-
-var uri = new Uri("ws://127.0.0.1:8000/devices/1/ws?serial_number=CR-DEMO-0001");
+var deviceId = int.TryParse(Environment.GetEnvironmentVariable("CAMPUSRELAY_DEVICE_ID"), out var smokeId) ? smokeId : 1;
+var deviceSecret = Environment.GetEnvironmentVariable("CAMPUSRELAY_DEVICE_SECRET") ?? "";
+if (deviceSecret.Length == 0) { Console.WriteLine("SMOKE_SKIPPED set CAMPUSRELAY_DEVICE_SECRET"); return; }
+var uri = new Uri($"ws://127.0.0.1:8000/devices/{deviceId}/ws");
 var online = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 var pong = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-await using var connection = new DeviceConnection(uri, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2));
+await using var connection = new DeviceConnection(uri, deviceSecret, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2));
 connection.OnlineChanged += value => { if (value) online.TrySetResult(true); };
 connection.TextReceived += text => { Console.WriteLine("RECV " + text); if (text.Contains("\"pong\"")) pong.TrySetResult(true); };
 connection.Start();
 await online.Task.WaitAsync(TimeSpan.FromSeconds(5));
 await pong.Task.WaitAsync(TimeSpan.FromSeconds(4));
 Console.WriteLine("SMOKE_OK connected_and_pong");
-using var messageApi = new DeviceMessageApi(new Uri("http://127.0.0.1:8000"), 1, "CR-DEMO-0001");
+using var messageApi = new DeviceMessageApi(new Uri("http://127.0.0.1:8000"), deviceId, deviceSecret);
 var pending = await messageApi.PullAsync();
 Console.WriteLine($"PENDING {pending.Count}");
 foreach (var item in pending)

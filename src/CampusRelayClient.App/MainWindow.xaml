@@ -114,12 +114,14 @@
                         <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                             <StackPanel>
                                 <TextBlock Text="服务器连接" Style="{StaticResource SectionTitle}" />
-                                <TextBlock Margin="0,5,0,0" Foreground="#7C8BA1" Text="只需填写服务器地址；设备身份由服务器自动生成并保存在本机，无需填写或管理设备 ID 和序列号。保存后会记住配置并在启动时自动连接。" TextWrapping="Wrap" />
+                                <TextBlock Margin="0,5,0,0" Foreground="#7C8BA1" Text="首次使用请填写学校管理员提供的一次性设备安装码和班级名称；设备密钥由服务器生成并只保存在本机，无需填写或管理设备 ID 和序列号。已经连接过的设备不需要再次填写安装码。" TextWrapping="Wrap" />
                                 <Grid Margin="0,14,0,0">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="125" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" Grid.Column="0" Text="服务器地址" Style="{StaticResource FieldLabel}" />
                                     <TextBox x:Name="ServerUrlBox" Grid.Row="0" Grid.Column="1" Style="{StaticResource Input}" MaxLength="300" />
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,9,0,0" Text="设备安装码" Style="{StaticResource FieldLabel}" />
+                                    <TextBox x:Name="EnrollmentCodeBox" Grid.Row="1" Grid.Column="1" Margin="0,9,0,0" Style="{StaticResource Input}" MaxLength="200" />
                                 </Grid>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
                                     <Button x:Name="ConnectButton" Content="连接设备" Click="ConnectButton_Click" />
@@ -131,16 +133,12 @@
                         <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                             <StackPanel>
                                 <TextBlock Text="教室配置" Style="{StaticResource SectionTitle}" />
-                                <TextBlock Margin="0,5,0,0" Foreground="#7C8BA1" Text="学校列表从服务器拉取并显示学校名称和地址（学校 ID 不会显示）。选择学校后输入学校密码（学校 ID 或学校注册码）核对，再填写班级名称提交；服务器会把班级加入所选学校并绑定本设备。" TextWrapping="Wrap" />
+                                <TextBlock Margin="0,5,0,0" Foreground="#7C8BA1" Text="学校由一次性设备安装码确定。连接成功后填写班级名称即可完成绑定；如需更换班级，重新填写班级名称并保存。" TextWrapping="Wrap" />
                                 <Grid Margin="0,14,0,0">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="125" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="学校" Style="{StaticResource FieldLabel}" />
-                                    <ComboBox x:Name="SchoolSelectBox" Grid.Row="0" Grid.Column="1" DisplayMemberPath="Display" Margin="0,0,0,9" Padding="8,5" />
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="学校密码" Style="{StaticResource FieldLabel}" />
-                                    <PasswordBox x:Name="SchoolPasswordBox" Grid.Row="1" Grid.Column="1" Padding="10,7" FontSize="14" BorderBrush="#CFDAEA" MaxLength="150" />
-                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="班级名称（唯一）" Style="{StaticResource FieldLabel}" />
-                                    <TextBox x:Name="ClassNameBox" Grid.Row="2" Grid.Column="1" Style="{StaticResource Input}" MaxLength="100" />
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="班级名称（唯一）" Style="{StaticResource FieldLabel}" />
+                                    <TextBox x:Name="ClassNameBox" Grid.Row="0" Grid.Column="1" Style="{StaticResource Input}" MaxLength="100" />
                                 </Grid>
                                 <DockPanel Margin="0,14,0,0">
                                     <Button x:Name="SaveClassConfigButton" DockPanel.Dock="Right" Content="保存并提交" Click="SaveClassConfigButton_Click" />

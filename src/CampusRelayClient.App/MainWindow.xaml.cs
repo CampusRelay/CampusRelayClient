@@ -142,42 +142,62 @@ public partial class MainWindow : Window
         {
             _settings.DeviceId = "";
             _settings.SerialNumber = "";
+            _settings.DeviceSecret = "";
             _settings.DeviceServerUrl = "";
         }
         _settings.ServerUrl = serverText;
         _settings.Save();
-        if (!int.TryParse(_settings.DeviceId, out var deviceId) || deviceId <= 0 || string.IsNullOrWhiteSpace(_settings.SerialNumber))
+        if (!int.TryParse(_settings.DeviceId, out var deviceId) || deviceId <= 0 || string.IsNullOrWhiteSpace(_settings.DeviceSecret))
         {
             ConnectButton.IsEnabled = false;
             try
             {
-                AppendLog("正在由服务器自动生成设备身份…");
-                var provisioned = await DeviceMessageApi.ProvisionAsync(server);
+                var enrollmentCode = EnrollmentCodeBox.Text.Trim();
+                var className = ClassNameBox.Text.Trim();
+                if (enrollmentCode.Length == 0)
+                {
+                    AppendLog("首次连接需要填写学校管理员提供的一次性设备安装码。");
+                    ConnectButton.IsEnabled = true;
+                    return;
+                }
+                if (className.Length == 0)
+                {
+                    AppendLog("请先填写班级名称，再使用设备安装码连接。");
+                    ConnectButton.IsEnabled = true;
+                    return;
+                }
+                AppendLog("正在使用一次性设备安装码注册设备…");
+                var provisioned = await DeviceMessageApi.ProvisionAsync(server, enrollmentCode, className);
                 deviceId = provisioned.DeviceId;
                 _settings.DeviceId = deviceId.ToString();
                 _settings.SerialNumber = provisioned.SerialNumber;
+                _settings.DeviceSecret = provisioned.DeviceSecret;
                 _settings.DeviceServerUrl = serverKey;
-                AppendLog($"设备身份已自动生成：{provisioned.Name}");
+                _settings.SchoolName = provisioned.SchoolName ?? "";
+                _settings.ClassName = provisioned.ClassroomName ?? className;
+                ClassNameBox.Text = _settings.ClassName;
+                EnrollmentCodeBox.Text = "";
+                _settings.Save();
+                AppendLog($"设备注册成功并已绑定班级：{_settings.SchoolName} · {_settings.ClassName}");
             }
             catch (Exception error)
             {
                 ConnectButton.IsEnabled = true;
-                AppendLog("自动注册设备失败：" + error.Message);
+                AppendLog("设备注册失败：" + error.Message);
                 return;
             }
             if (_connection is not null) return;
         }
-
         _settings.SoundEnabled = SoundCheckBox.IsChecked == true;
         _settings.SoundVolume = VolumeSlider.Value;
         _settings.Save();
         var scheme = server.Scheme == Uri.UriSchemeHttps ? "wss" : "ws";
         var path = server.AbsolutePath.TrimEnd('/');
-        var uri = new Uri($"{scheme}://{server.Authority}{path}/devices/{deviceId}/ws?serial_number={Uri.EscapeDataString(_settings.SerialNumber)}");
-        var connection = new DeviceConnection(uri, TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(30));
+        var uri = new Uri($"{scheme}://{server.Authority}{path}/devices/{deviceId}/ws");
+        var connection = new DeviceConnection(uri, _settings.DeviceSecret, TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(30));
         connection.OnlineChanged += OnOnlineChanged;
         connection.TextReceived += OnTextReceived;
-        _messageApi = new DeviceMessageApi(server, deviceId, _settings.SerialNumber);
+        _messageApi = new DeviceMessageApi(server, deviceId, _settings.DeviceSecret);
         _shownAwaitingAck.Clear();
         _messagePollCts = new CancellationTokenSource();
         _messagePollTask = RunMessagePollingAsync(_messagePollCts.Token);
@@ -334,15 +354,14 @@ public partial class MainWindow : Window
         var ct = _messagePollCts?.Token ?? CancellationToken.None;
         try
         {
-            var schools = await api.GetSchoolsAsync(ct);
             var config = await api.GetConfigurationAsync(ct);
-            Dispatcher.Invoke(() => { SchoolSelectBox.ItemsSource = schools; ApplyConfiguration(config); ShowStartupNotification(config); });
+            Dispatcher.Invoke(() => { ApplyConfiguration(config); ShowStartupNotification(config); });
         }
         catch (OperationCanceledException) { }
         catch (Exception error)
         {
-            AppendLog("读取学校与班级配置失败：" + error.Message);
-            ConfigStatusText.Text = "读取学校列表失败：" + error.Message;
+            AppendLog("读取班级配置失败：" + error.Message);
+            ConfigStatusText.Text = "读取班级配置失败：" + error.Message;
         }
     }
 
@@ -350,7 +369,7 @@ public partial class MainWindow : Window
     {
         if (!config.Configured)
         {
-            ConfigStatusText.Text = "尚未提交学校与班级，请选择学校并输入学校密码后保存。";
+            ConfigStatusText.Text = "尚未绑定班级，请填写班级名称后点击保存。";
             return;
         }
         ClassNameBox.Text = config.ClassroomName ?? "";
@@ -358,15 +377,6 @@ public partial class MainWindow : Window
         _settings.SchoolName = config.SchoolName ?? "";
         _settings.SchoolAddress = config.SchoolAddress ?? "";
         _settings.Save();
-        if (config.SchoolToken is { Length: > 0 } token && SchoolSelectBox.ItemsSource is IEnumerable<SchoolOption> schools)
-        {
-            foreach (var option in schools)
-            {
-                if (option.SetupToken != token) continue;
-                SchoolSelectBox.SelectedItem = option;
-                break;
-            }
-        }
         var trayText = $"CampusRelay · {config.SchoolName} · {config.ClassroomName}";
         if (_trayIcon is not null) _trayIcon.Text = trayText.Length > 63 ? trayText[..63] : trayText;
         ConfigStatusText.Text = $"已生效：{config.SchoolName} · {config.ClassroomName}";
@@ -392,18 +402,14 @@ public partial class MainWindow : Window
     {
         var api = _messageApi;
         if (api is null) { ConfigStatusText.Text = "请先连接服务器后再提交。"; return; }
-        if (SchoolSelectBox.SelectedItem is not SchoolOption school) { ConfigStatusText.Text = "请先从列表中选择学校。"; return; }
-        var password = SchoolPasswordBox.Password.Trim();
         var className = ClassNameBox.Text.Trim();
-        if (password.Length == 0) { ConfigStatusText.Text = "请输入学校密码（学校 ID 或学校注册码）。"; return; }
         if (className.Length == 0) { ConfigStatusText.Text = "请填写班级名称。"; return; }
         SaveClassConfigButton.IsEnabled = false;
-        ConfigStatusText.Text = "正在核对学校密码并提交…";
+        ConfigStatusText.Text = "正在保存班级配置…";
         try
         {
-            var config = await api.SaveConfigurationAsync(school.SetupToken, password, className, _messagePollCts?.Token ?? CancellationToken.None);
+            var config = await api.SaveConfigurationAsync(className, _messagePollCts?.Token ?? CancellationToken.None);
             ApplyConfiguration(config);
-            SchoolPasswordBox.Password = "";
             AppendLog($"班级配置已提交：{config.SchoolName} · {config.ClassroomName}");
             _ = UploadDiagnosticsAsync("班级配置已提交", force: true);
         }
