@@ -270,6 +270,14 @@ public partial class MainWindow : Window
 
     private async void DisconnectButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_connection is null) return;
+        var answer = System.Windows.MessageBox.Show(
+            this,
+            "确定要断开与服务器的连接吗？\n断开后将停止接收新的教室通知，但不会清除本机保存的设备身份。",
+            "断开连接",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
         await DisconnectAsync();
     }
 
@@ -478,6 +486,11 @@ public partial class MainWindow : Window
         if (api is null) { SetConnectionMessage("请先连接设备，再更新班级绑定。", true); return; }
         var className = ClassNameBox.Text.Trim();
         if (className.Length == 0) { SetConnectionMessage("请填写班级名称。", true); ClassNameBox.Focus(); return; }
+        if (string.Equals(className, _settings.ClassName.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            SetConnectionMessage($"该设备已是「{className}」班，无需重复绑定。", false);
+            return;
+        }
         SaveClassConfigButton.IsEnabled = false;
         SetConnectionMessage("正在保存班级配置…", false);
         try
