@@ -1,0 +1,94 @@
+name: Client CI
+
+on:
+  push:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "**/*.csproj"
+      - "**/*.sln"
+      - "**/*.slnx"
+      - ".github/workflows/client-ci.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "**/*.csproj"
+      - "**/*.sln"
+      - "**/*.slnx"
+      - ".github/workflows/client-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: client-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restore projects
+        run: |
+          dotnet restore src/CampusRelayClient.App/CampusRelayClient.App.csproj
+          dotnet restore tests/CampusRelayClient.Smoke/CampusRelayClient.Smoke.csproj
+
+      - name: Build client
+        run: dotnet build src/CampusRelayClient.App/CampusRelayClient.App.csproj -c Release --no-restore --nologo
+
+      - name: Build smoke project
+        run: dotnet build tests/CampusRelayClient.Smoke/CampusRelayClient.Smoke.csproj -c Release --no-restore --nologo
+
+      - name: Run smoke checks
+        run: |
+          dotnet run --project tests/CampusRelayClient.Smoke/CampusRelayClient.Smoke.csproj -c Release --no-build -- --version-check
+          dotnet run --project tests/CampusRelayClient.Smoke/CampusRelayClient.Smoke.csproj -c Release --no-build -- --title-check
+
+      - name: Publish self-contained win-x64 client
+        run: dotnet publish src/CampusRelayClient.App/CampusRelayClient.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o dist/win-x64-portable --nologo
+
+      - name: Create flat ZIP and SHA-256 checksum
+        id: package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $source = Join-Path (Get-Location) "dist/win-x64-portable"
+          if (-not (Test-Path (Join-Path $source "CampusRelayClient.App.exe"))) { throw "Publish output is missing CampusRelayClient.App.exe" }
+          $shortSha = "${{ github.sha }}".Substring(0, 7)
+          $zipName = "CampusRelayClient-$shortSha-win-x64.zip"
+          $zipPath = Join-Path (Get-Location) "dist/$zipName"
+          Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($source, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            if (-not ($archive.Entries | Where-Object { $_.FullName -eq "CampusRelayClient.App.exe" })) { throw "ZIP root is missing CampusRelayClient.App.exe (must be flat, no top-level folder)" }
+          } finally { $archive.Dispose() }
+          $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zipName" | Set-Content -LiteralPath "$zipPath.sha256" -Encoding ascii
+          "zip_path=$zipPath" >> $env:GITHUB_OUTPUT
+          "zip_name=$zipName" >> $env:GITHUB_OUTPUT
+          Write-Output "artifact=$zipName"
+          Write-Output "sha256=$hash"
+          Write-Output ("bytes=" + (Get-Item -LiteralPath $zipPath).Length)
+
+      - name: Upload win-x64 build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CampusRelayClient-win-x64-${{ github.sha }}
+          path: |
+            ${{ steps.package.outputs.zip_path }}
+            ${{ steps.package.outputs.zip_path }}.sha256
+          if-no-files-found: error
+          retention-days: 14

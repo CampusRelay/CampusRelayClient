@@ -1,0 +1,115 @@
+name: Client Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing version tag to build and publish (for example v1.2.3)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: client-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - name: Check out release commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Validate version tag against csproj
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          [xml]$doc = Get-Content -LiteralPath "src/CampusRelayClient.App/CampusRelayClient.App.csproj" -Raw
+          $versionNode = $null
+          foreach ($group in $doc.Project.PropertyGroup) { if ($group.Version) { $versionNode = $group.Version; break } }
+          if (-not $versionNode) { throw "csproj is missing Version" }
+          $version = "$versionNode".Trim()
+          if ($version -notmatch "^\d+\.\d+\.\d+$") { throw "csproj Version must be X.Y.Z, got $version" }
+          if ("v$version" -ne $env:RELEASE_TAG) { throw "Tag $env:RELEASE_TAG does not match csproj Version $version" }
+          Write-Output "version=$version tag=$env:RELEASE_TAG"
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restore projects
+        run: |
+          dotnet restore src/CampusRelayClient.App/CampusRelayClient.App.csproj
+          dotnet restore tests/CampusRelayClient.Smoke/CampusRelayClient.Smoke.csproj
+
+      - name: Build client and smoke project
+        run: |
+          dotnet build src/CampusRelayClient.App/CampusRelayClient.App.csproj -c Release --no-restore --nologo
+          dotnet build tests/CampusRelayClient.Smoke/CampusRelayClient.Smoke.csproj -c Release --no-restore --nologo
+
+      - name: Run smoke checks
+        run: |
+          dotnet run --project tests/CampusRelayClient.Smoke/CampusRelayClient.Smoke.csproj -c Release --no-build -- --version-check
+          dotnet run --project tests/CampusRelayClient.Smoke/CampusRelayClient.Smoke.csproj -c Release --no-build -- --title-check
+
+      - name: Publish self-contained win-x64 client
+        run: dotnet publish src/CampusRelayClient.App/CampusRelayClient.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o dist/win-x64-portable --nologo
+
+      - name: Create flat release ZIP and SHA-256 checksum
+        id: package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $source = Join-Path (Get-Location) "dist/win-x64-portable"
+          $exe = Join-Path $source "CampusRelayClient.App.exe"
+          if (-not (Test-Path $exe)) { throw "Publish output is missing CampusRelayClient.App.exe" }
+          $productVersion = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
+          if (-not $productVersion.StartsWith("$env:RELEASE_TAG".TrimStart("v"))) { throw "Unexpected ProductVersion $productVersion for tag $env:RELEASE_TAG" }
+          $zipName = "CampusRelayClient-$env:RELEASE_TAG-win-x64.zip"
+          $zipPath = Join-Path (Get-Location) "dist/$zipName"
+          Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($source, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            if (-not ($archive.Entries | Where-Object { $_.FullName -eq "CampusRelayClient.App.exe" })) { throw "ZIP root is missing CampusRelayClient.App.exe (must be flat)" }
+          } finally { $archive.Dispose() }
+          $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zipName" | Set-Content -LiteralPath "$zipPath.sha256" -Encoding ascii
+          "zip_path=$zipPath" >> $env:GITHUB_OUTPUT
+          "zip_name=$zipName" >> $env:GITHUB_OUTPUT
+          Write-Output "release_asset=$zipName"
+          Write-Output "sha256=$hash"
+          Write-Output ("bytes=" + (Get-Item -LiteralPath $zipPath).Length)
+
+      - name: Upload or update GitHub Release asset
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Continue"
+          $tag = $env:RELEASE_TAG
+          $zip = "${{ steps.package.outputs.zip_path }}"
+          gh release view $tag --repo $env:GITHUB_REPOSITORY --json id | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Output "Release $tag exists; uploading asset with --clobber"
+            gh release upload $tag $zip --repo $env:GITHUB_REPOSITORY --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Output "Release $tag not found; creating with generated notes"
+            gh release create $tag $zip --repo $env:GITHUB_REPOSITORY --title "CampusRelay 教室端 $tag" --generate-notes --latest
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          gh release view $tag --repo $env:GITHUB_REPOSITORY --json url,tagName,assets --jq "{url:.url,tag:.tagName,assets:[.assets[]|{name,size,digest}]}"

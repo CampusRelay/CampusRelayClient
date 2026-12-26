@@ -2,6 +2,8 @@
 
 CampusRelay 教室端客户端（Windows）。最新发布：**v1.2.3**（[GitHub Releases](https://github.com/CampusRelay/CampusRelayClient/releases)）。
 
+[![Client CI](https://github.com/CampusRelay/CampusRelayClient/actions/workflows/client-ci.yml/badge.svg)](https://github.com/CampusRelay/CampusRelayClient/actions/workflows/client-ci.yml)
+
 CampusRelay 把学校管理员在管理端发送的通知送到教室屏幕。客户端基于 **.NET 8 + WPF**，提供 Windows x64 自包含文件夹版发布包，教室电脑无需安装 .NET。
 
 - 下载中心：<https://download.orlyn.top>
@@ -79,20 +81,44 @@ Smoke 项目支持 `--version-check`、`--title-check`、`--ui-preview --type=no
 | 消息记录 | `%LocalAppData%\CampusRelay\message-history.json` |
 | 下载中的更新包 | `%LocalAppData%\CampusRelay\updates\` |
 
-## 发布
+## 持续集成与发布
+
+### 每次提交自动构建
+
+`.github/workflows/client-ci.yml` 在以下情况自动运行：
+
+- 相关路径（`src/**`、`tests/**`、项目文件或 workflow 自身）有 push；
+- 针对这些路径的 Pull Request；
+- 手动 `workflow_dispatch`。
+
+CI 在 `windows-latest` 上还原、编译客户端和 Smoke 项目，运行 `--version-check` / `--title-check`，再 `dotnet publish` win-x64 自包含版本并生成平铺 ZIP。ZIP 与 SHA-256 以 `CampusRelayClient-win-x64-<full-sha>` 上传到 Actions artifact（保留 14 天），**不会更新 GitHub Release、自动更新或下载站**。
+
+### 版本 tag 自动发布
+
+`.github/workflows/client-release.yml` 在推送 `v*` tag（或手动传入已有 tag）时运行：
+
+1. 校验 tag 与 `CampusRelayClient.App.csproj` 的 `Version` 一致（例如 tag `v1.2.3` 对应 Version 1.2.3）；
+2. 重新编译、运行 smoke 检查、publish 并生成根目录直接包含 exe 的平铺 ZIP，资产名 `CampusRelayClient-vX.Y.Z-win-x64.zip`；
+3. 若 Release 已存在则 `gh release upload --clobber` 更新同一资产（保留原 Release Notes）；不存在则创建 Release；
+4. 自动更新读取 `releases/latest`；下载站 `download.orlyn.top` 每 15 分钟自动检查最新 Release 并更新 `releases.json` / 下载文件（也可手动运行 Server 仓库的 Deploy Download Site workflow）。
+
+发布一个新版本：
+
+```powershell
+# 先更新 csproj 的 Version / AssemblyVersion / FileVersion 并提交推送 main
+git tag v1.2.4
+git push origin v1.2.4
+```
+
+手动重新构建发布（已有 tag）：Actions → Client Release → Run workflow → 输入 tag（例如 `v1.2.3`）。
+
+> 构建也可以本地复现：
 
 ```powershell
 dotnet publish src\CampusRelayClient.App\CampusRelayClient.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o dist\win-x64-portable
 ```
 
 把 `dist\win-x64-portable\` 目录**里面的文件平铺**打进 ZIP（ZIP 根目录必须直接包含 `CampusRelayClient.App.exe`，不能多一层 `win-x64-portable\`）。自动更新脚本会把 ZIP 直接解压到程序目录；如果顶层多一层文件夹，旧 exe 不会被覆盖。
-
-发布步骤：
-
-1. 更新 `CampusRelayClient.App.csproj` 的 Version/AssemblyVersion/FileVersion。
-2. 提交并推送 main，构建上述 ZIP，确认 `CampusRelayClient.App.exe` 的 ProductVersion 包含当前提交。
-3. 创建带 `vX.Y.Z` tag 的 GitHub Release，资产名以 `-win-x64.zip` 结尾（例如 `CampusRelayClient-v1.2.3-win-x64.zip`）。自动更新读取 `releases/latest`。
-4. 下载站 `download.orlyn.top` 每 15 分钟自动检查最新 Release 并更新 `releases.json` / 下载文件；也可手动运行 Server 仓库的 Deploy Download Site workflow。
 
 > 当前版本尚未做代码签名，Windows SmartScreen 可能提示；客户端为 Windows x64 专用。
 
