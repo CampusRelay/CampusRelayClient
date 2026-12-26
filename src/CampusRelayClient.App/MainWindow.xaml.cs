@@ -192,9 +192,9 @@ public partial class MainWindow : Window
                     ConnectButton.IsEnabled = true;
                     return;
                 }
-                if (enrollmentCode.Length != 6 || !enrollmentCode.All(char.IsAsciiLetterOrDigit))
+                if (enrollmentCode.Length != 6 || !enrollmentCode.All(char.IsAsciiLetterOrDigit) || !enrollmentCode.Any(char.IsAsciiLetter) || !enrollmentCode.Any(char.IsAsciiDigit))
                 {
-                    SetConnectionMessage("设备安装码应为 6 位字母和数字组合，不区分大小写。", true);
+                    SetConnectionMessage("设备安装码应为 6 位字母和数字混合，不区分大小写。", true);
                     EnrollmentCodeBox.Focus();
                     ConnectButton.IsEnabled = true;
                     return;
