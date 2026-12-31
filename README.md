@@ -10,6 +10,15 @@ CampusRelay 把学校管理员在管理端发送的通知送到教室屏幕。�
 - 使用文档：<https://docs.orlyn.top>
 - 管理端：<https://cr.orlyn.top>
 
+## 代码签名与隐私
+
+- [代码签名政策（Code signing policy）](CODE_SIGNING.md)
+- [隐私政策（Privacy Policy）](PRIVACY.md)
+
+Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+
+CampusRelay Client 正在申请 SignPath Foundation 提供的免费开源代码签名；获批后，Windows 发布文件将由 SignPath.io 签名，Windows 可能显示 SignPath Foundation 为发布者。
+
 ## 主要功能
 
 - **消息接收**：连接成功后通过 WebSocket 接收 `new_message`，并每 15 秒补拉待投递消息；拉取后回传送达确认（ACK），支持重要/紧急通知的「确认收到」。
@@ -120,7 +129,7 @@ dotnet publish src\CampusRelayClient.App\CampusRelayClient.App.csproj -c Release
 
 把 `dist\win-x64-portable\` 目录**里面的文件平铺**打进 ZIP（ZIP 根目录必须直接包含 `CampusRelayClient.App.exe`，不能多一层 `win-x64-portable\`）。自动更新脚本会把 ZIP 直接解压到程序目录；如果顶层多一层文件夹，旧 exe 不会被覆盖。
 
-> 当前版本尚未做代码签名，Windows SmartScreen 可能提示；客户端为 Windows x64 专用。
+> 当前公开发布版本尚未进行 Windows 代码签名，Windows SmartScreen 可能提示；项目正在申请 SignPath Foundation 的免费开源代码签名，获批后的 Windows 版本将由 SignPath.io 签名。详见 [代码签名政策](CODE_SIGNING.md)。客户端为 Windows x64 专用。
 
 ## 参与
 
