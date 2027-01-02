@@ -79,7 +79,7 @@ public static class ClientUpdater
 
     // 占位常量：主代理随后替换为发布签名 RSA 公钥（SubjectPublicKeyInfo / PEM 主体 Base64）。
     // 校验算法固定为 RSA-PSS + SHA-256；未替换前签名校验必定失败，客户端不会接受任何更新清单。
-    public const string UpdateSignaturePublicKeyBase64 = "REPLACE_WITH_RELEASE_SIGNING_RSA_PUBLIC_KEY_SPKI_BASE64";
+    public const string UpdateSignaturePublicKeyBase64 = "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA25VLcIfG9FLAZMiSEWnNViLce5J8tZ2mKI5M1lO2VGAZUypiEPztVnLbQvGibSG/ErPiGbmUL0v3Jg25dQUK7OdFX1/v7YdzM55JosLUUGsbD2bK53p/J7/6P2s/vXJJYbtOO/9AhqdvByDh95SoXdTbP9XO8ZJI8TMamm28d2aSsIQK+ljlYXJWhAvQAKrXk8d8af+6vV+U047Woy3QBZAJ8HwDZVSjzYgYPQZdIE8f50avZgOUr3I8BGoMWM+iLgyVcH5tMVdYifim0UPtA2U/9HNT0mYHlcJ/O78oYzfbKNUcU6zK/10A1qK56IeHNftc9grUapeCVaYy/kAGpvwxY8dlw9oHX+jh14v2ugHF0Aqie8osjL0/b7UUJ9sNt2I6h5KavgsmYl2Y461Pnp68O96tf+56175oFuC0QKfpJ8I8uCkQTnUO+nBgDDbd2qpgJbCJ3JBG0lvrxhiaPwW7tUzfB36OF2Ah6danULFeX5m/orMz3XYOLChPVKTfAgMBAAE=";
 
     public static Version CurrentVersion { get; } = Normalize(Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0));
     public static string CurrentVersionText => CurrentVersion.ToString(3);
