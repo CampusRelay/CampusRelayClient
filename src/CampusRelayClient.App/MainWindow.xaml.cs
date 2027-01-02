@@ -250,7 +250,7 @@ public partial class MainWindow : Window
     {
         _connectionMessageIsError = error;
         ConfigStatusText.Text = text;
-        ConfigStatusText.Foreground = new SolidColorBrush(error ? Color.FromRgb(190, 54, 54) : Color.FromRgb(117, 133, 156));
+        ConfigStatusText.Foreground = new SolidColorBrush(error ? Color.FromRgb(196, 43, 58) : Color.FromRgb(108, 113, 137));
     }
 
     private void ConnectionInput_TextChanged(object sender, TextChangedEventArgs e)
@@ -745,7 +745,7 @@ public partial class MainWindow : Window
         var trayText = $"CampusRelay · {config.SchoolName} · {config.ClassroomName}";
         if (_trayIcon is not null) _trayIcon.Text = trayText.Length > 63 ? trayText[..63] : trayText;
         SetConnectionMessage($"已连接并绑定：{config.SchoolName} · {config.ClassroomName}");
-        ConfigStatusText.Foreground = new SolidColorBrush(Color.FromRgb(19, 132, 95));
+        ConfigStatusText.Foreground = new SolidColorBrush(Color.FromRgb(14, 122, 82));
         RefreshDeviceInfo();
     }
 
@@ -843,7 +843,7 @@ public partial class MainWindow : Window
         MessageTitle.Text = message.DisplayTitle();
         MessageBody.Text = message.Content;
         var messageOpacity = message.MessageType == "text" ? _settings.NotificationOpacityNormal : _settings.NotificationOpacityOther;
-        MessagePanel.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(Math.Clamp(messageOpacity, 60, 95) * 2.55), 30, 46, 82));
+        MessagePanel.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(Math.Clamp(messageOpacity, 60, 95) * 2.55), 34, 36, 82));
         MessagePanel.Visibility = Visibility.Visible;
         MessageEmptyText.Visibility = Visibility.Collapsed;
         // 隐私：日志只保留消息 ID 与类型，不写标题、发送人与正文。

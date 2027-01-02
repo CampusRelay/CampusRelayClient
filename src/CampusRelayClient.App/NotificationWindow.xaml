@@ -3,36 +3,17 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="CampusRelay 通知" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" WindowState="Normal" Topmost="True" ShowInTaskbar="False" ShowActivated="False"
-        FontFamily="Microsoft YaHei UI" MouseDown="Window_MouseDown">
-    <Grid x:Name="OverlayRoot" Background="#A30B1220">
-        <Border x:Name="Card" Width="960" Margin="40" Padding="48,40" CornerRadius="24" Background="#A6FFFFFF" BorderBrush="#66FFFFFF"
+        FontFamily="Segoe UI Variable, Microsoft YaHei UI" MouseDown="Window_MouseDown">
+    <Grid x:Name="OverlayRoot" Background="#A60B1020">
+        <Border x:Name="Card" Width="960" Margin="40" Padding="44,36" CornerRadius="22" Background="#F2FFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1"
                 HorizontalAlignment="Center" VerticalAlignment="Center">
             <StackPanel>
-                <TextBlock x:Name="KindText" Text="CampusRelay · 新通知" FontSize="20" FontWeight="SemiBold" Foreground="#5969DC" />
-                <TextBlock x:Name="TitleText" Margin="0,16,0,12" FontSize="42" FontWeight="Bold" Foreground="#1F2A44" TextWrapping="Wrap" />
-                <TextBlock x:Name="BodyText" MaxHeight="460" FontSize="34" Foreground="#34425B" LineHeight="50" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
-                <Grid Margin="0,28,0,0">
-                    <TextBlock x:Name="HintText" Text="8 秒后自动关闭 · 点击屏幕关闭" FontSize="16" Foreground="#8B95A8" HorizontalAlignment="Left" VerticalAlignment="Center" />
-                    <Button x:Name="ConfirmButton" Content="确认收到" Visibility="Collapsed" Click="ConfirmButton_Click" HorizontalAlignment="Right" Padding="28,13" FontSize="20" FontWeight="SemiBold" Foreground="White" BorderThickness="0" Cursor="Hand">
-                        <Button.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#6F7DF5" Offset="0" />
-                                <GradientStop Color="#4258D8" Offset="1" />
-                            </LinearGradientBrush>
-                        </Button.Background>
-                        <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="ConfirmBorder" CornerRadius="16" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}">
-                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ConfirmBorder" Property="Background" Value="#7886FF" /></Trigger>
-                                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="ConfirmBorder" Property="Background" Value="#3B4FC8" /></Trigger>
-                                    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="ConfirmBorder" Property="Background" Value="#465575" /><Setter Property="Foreground" Value="#B7C4DC" /></Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Button.Template>
-                    </Button>
+                <TextBlock x:Name="KindText" Text="CampusRelay · 新通知" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" />
+                <TextBlock x:Name="TitleText" Margin="0,14,0,10" FontSize="40" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" TextWrapping="Wrap" />
+                <TextBlock x:Name="BodyText" MaxHeight="460" FontSize="30" Foreground="{StaticResource TextSecondaryBrush}" LineHeight="46" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                <Grid Margin="0,26,0,0">
+                    <TextBlock x:Name="HintText" Text="8 秒后自动关闭 · 点击屏幕关闭" FontSize="14" Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <Button x:Name="ConfirmButton" Content="确认收到" Visibility="Collapsed" Click="ConfirmButton_Click" HorizontalAlignment="Right" Padding="26,12" FontSize="18" FontWeight="SemiBold" Style="{StaticResource PrimaryButton}" />
                 </Grid>
             </StackPanel>
         </Border>
