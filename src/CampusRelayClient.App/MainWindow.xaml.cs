@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.IO;
+using System.Text.Json;
 using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
 
@@ -33,11 +34,35 @@ public partial class MainWindow : Window
     private ClientUpdateInfo? _pendingUpdate;
     private string? _downloadedUpdatePath;
     private bool _updateCheckRunning;
+    private bool _updateCheckRequested;
+    private bool _waitingForTarget;
+    private bool _installingUpdate;
+    private DateTime _lastUpdateCheckAt = DateTime.MinValue;
+    private readonly DateTime _startedAtUtc = DateTime.UtcNow;
+    private bool _wsConnected;
+    private long _notificationsReceived;
+    private long _notificationsFailed;
+    private bool _deviceReady = true;
+    private DateTime _lastTelemetryAt = DateTime.MinValue;
+    private DateTime _lastPolicyFetchAt = DateTime.MinValue;
+    private int _policyRevision;
+    private bool _policyAutoUpdateEnabled;
+    private bool _policyAutoInstallEnabled;
+    private string _policyUpdateChannel = "stable";
+    private string _policyTargetVersion = "";
+    private string _policyInstallWindowStart = "";
+    private string _policyInstallWindowEnd = "";
+    private int _policyTelemetryIntervalMinutes = 5;
+    private string _policyLogLevel = "";
+    private string _updateStatus = "idle";
 
     public MainWindow()
     {
         _settings = ClientSettings.Load();
         InitializeComponent();
+        ApplyStartupArguments();
+        LoadPolicyStateFromSettings();
+        ResolveStartupUpdateState();
         RefreshDeviceInfo();
         RefreshMessageHistory();
         ServerUrlBox.Text = _settings.ServerUrl;
@@ -58,7 +83,9 @@ public partial class MainWindow : Window
         OtherOpacitySlider.ValueChanged += OtherOpacitySlider_ValueChanged;
         AutoStartCheckBox.IsChecked = StartupRegistration.IsEnabled();
         FadeAnimationCheckBox.IsChecked = _settings.FadeAnimationEnabled;
+        DiagnosticsUploadCheckBox.IsChecked = _settings.DiagnosticsUploadEnabled;
         RefreshConnectionForm();
+        UpdatePolicyStatusText();
         Loaded += (_, _) =>
         {
             Hide();
@@ -79,13 +106,109 @@ public partial class MainWindow : Window
 
     private void RefreshConnectionForm()
     {
-        var firstRun = !HasDeviceIdentity();
-        var visibility = firstRun ? Visibility.Visible : Visibility.Collapsed;
-        EnrollmentCodeLabel.Visibility = visibility;
-        EnrollmentCodeBox.Visibility = visibility;
-        ConnectButton.Content = firstRun ? "连接并绑定" : "连接设备";
-        ResetDeviceButton.Visibility = firstRun ? Visibility.Collapsed : Visibility.Visible;
-        if (firstRun) SaveClassConfigButton.Visibility = Visibility.Collapsed;
+        var hasIdentity = HasDeviceIdentity();
+        // 自动接入设备（含尚未完成自动接入的预置令牌）：不提供客户端自行填写/修改班级绑定的入口。
+        var autoMode = _settings.AutoEnrolled || (!hasIdentity && !string.IsNullOrWhiteSpace(_settings.AutoEnrollToken));
+        var showManualEnrollment = !hasIdentity && !autoMode;
+        var manualVisibility = showManualEnrollment ? Visibility.Visible : Visibility.Collapsed;
+        EnrollmentCodeLabel.Visibility = manualVisibility;
+        EnrollmentCodeBox.Visibility = manualVisibility;
+        ClassNameLabel.Visibility = manualVisibility;
+        ClassNameBox.Visibility = manualVisibility;
+        ConnectButton.Content = hasIdentity ? "连接设备" : (autoMode ? "自动接入" : "连接并绑定");
+        ResetDeviceButton.Visibility = hasIdentity && !autoMode ? Visibility.Visible : Visibility.Collapsed;
+        SaveClassConfigButton.Visibility = hasIdentity && !autoMode && _connection is not null && _connection.IsOnline
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    /// <summary>解析 --auto-enroll &lt;token&gt; [--server &lt;url&gt;]；令牌绝不写入日志或设备信息。</summary>
+    private void ApplyStartupArguments()
+    {
+        try
+        {
+            var args = Environment.GetCommandLineArgs();
+            string? token = null;
+            string? serverArgument = null;
+            for (var i = 1; i < args.Length; i++)
+            {
+                var arg = args[i];
+                if (arg.Equals("--auto-enroll", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) token = args[++i];
+                else if (arg.StartsWith("--auto-enroll=", StringComparison.OrdinalIgnoreCase)) token = arg["--auto-enroll=".Length..];
+                else if (arg.Equals("--server", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) serverArgument = args[++i];
+                else if (arg.StartsWith("--server=", StringComparison.OrdinalIgnoreCase)) serverArgument = arg["--server=".Length..];
+            }
+            if (!string.IsNullOrWhiteSpace(serverArgument)
+                && Uri.TryCreate(serverArgument.Trim(), UriKind.Absolute, out var server)
+                && (server.Scheme == Uri.UriSchemeHttp || server.Scheme == Uri.UriSchemeHttps))
+            {
+                var serverText = serverArgument.Trim();
+                if (!string.Equals(_settings.ServerUrl.TrimEnd('/'), serverText.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
+                {
+                    if (HasDeviceIdentity()) ClearDeviceIdentity();
+                }
+                _settings.ServerUrl = serverText;
+            }
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                if (HasDeviceIdentity())
+                {
+                    AppendLog("本机已有设备身份，忽略启动参数中的自动接入令牌");
+                }
+                else
+                {
+                    _settings.AutoEnrollToken = token.Trim();
+                    AppendLog("收到自动接入启动参数，将自动接入学校设备");
+                }
+            }
+            _settings.Save();
+        }
+        catch (Exception) { /* 启动参数异常不能阻止客户端启动 */ }
+    }
+
+    private void LoadPolicyStateFromSettings()
+    {
+        _policyRevision = _settings.PolicyRevision;
+        _policyAutoUpdateEnabled = _settings.AutoUpdateEnabled;
+        _policyAutoInstallEnabled = _settings.AutoInstallEnabled;
+        _policyUpdateChannel = string.IsNullOrWhiteSpace(_settings.UpdateChannel) ? "stable" : _settings.UpdateChannel.Trim();
+        _policyTargetVersion = (_settings.TargetVersion ?? "").Trim();
+        _policyInstallWindowStart = (_settings.InstallWindowStart ?? "").Trim();
+        _policyInstallWindowEnd = (_settings.InstallWindowEnd ?? "").Trim();
+        _policyTelemetryIntervalMinutes = _settings.TelemetryIntervalMinutes <= 0 ? 5 : Math.Clamp(_settings.TelemetryIntervalMinutes, 1, 60);
+        _policyLogLevel = _settings.LogLevel ?? "";
+    }
+
+    /// <summary>上次安装前写入的 installing 状态：成功则上报 updated，失败/回滚则上报 failed。</summary>
+    private void ResolveStartupUpdateState()
+    {
+        if (!string.Equals(_settings.UpdateStatus, "installing", StringComparison.OrdinalIgnoreCase)) return;
+        var pending = _settings.PendingVersion ?? "";
+        if (ClientUpdater.TryParseVersion(pending, out var pendingVersion) && ClientUpdater.CurrentVersion.CompareTo(pendingVersion) >= 0)
+        {
+            _updateStatus = "updated";
+            _settings.PendingVersion = "";
+        }
+        else
+        {
+            _updateStatus = "failed";
+        }
+        _settings.UpdateStatus = "";
+        _settings.Save();
+    }
+
+    private void ClearDeviceIdentity(bool keepClassName = false)
+    {
+        _settings.DeviceId = "";
+        _settings.SerialNumber = "";
+        _settings.DeviceSecret = "";
+        _settings.DeviceServerUrl = "";
+        _settings.SchoolName = "";
+        _settings.SchoolAddress = "";
+        _settings.ClientType = "";
+        _settings.RegistrationSource = "";
+        _settings.AutoEnrolled = false;
+        if (!keepClassName) _settings.ClassName = "";
     }
 
     private bool _connectionMessageIsError;
@@ -212,13 +335,7 @@ public partial class MainWindow : Window
         var serverKey = serverText.TrimEnd('/');
         if (!string.Equals(_settings.ServerUrl.TrimEnd('/'), serverKey, StringComparison.OrdinalIgnoreCase))
         {
-            _settings.DeviceId = "";
-            _settings.SerialNumber = "";
-            _settings.DeviceSecret = "";
-            _settings.DeviceServerUrl = "";
-            _settings.SchoolName = "";
-            _settings.SchoolAddress = "";
-            _settings.ClassName = "";
+            ClearDeviceIdentity();
             ClassNameBox.Text = "";
             EnrollmentCodeBox.Text = "";
             RefreshConnectionForm();
@@ -229,70 +346,113 @@ public partial class MainWindow : Window
         if (!int.TryParse(_settings.DeviceId, out var deviceId) || deviceId <= 0 || string.IsNullOrWhiteSpace(_settings.DeviceSecret))
         {
             ConnectButton.IsEnabled = false;
+            var autoEnroll = !string.IsNullOrWhiteSpace(_settings.AutoEnrollToken);
             try
             {
-                var enrollmentCode = EnrollmentCodeBox.Text.Trim().ToUpperInvariant();
-                var className = ClassNameBox.Text.Trim();
-                if (enrollmentCode.Length == 0)
+                ProvisionedDevice provisioned;
+                if (autoEnroll)
                 {
-                    SetConnectionMessage("请填写学校成员生成的 6 位设备安装码（字母和数字混合）。", true);
-                    EnrollmentCodeBox.Focus();
-                    ConnectButton.IsEnabled = true;
-                    return;
+                    SetConnectionMessage("正在使用自动接入令牌注册设备…", false);
+                    AppendLog("正在使用自动接入令牌自动接入设备…");
+                    provisioned = await DeviceMessageApi.AutoProvisionAsync(server, _settings.AutoEnrollToken, Environment.MachineName);
+                    if (provisioned.DeviceId <= 0 || string.IsNullOrWhiteSpace(provisioned.DeviceSecret)) throw new InvalidOperationException("自动接入响应缺少设备身份");
+                    deviceId = provisioned.DeviceId;
+                    _settings.DeviceId = deviceId.ToString();
+                    _settings.SerialNumber = provisioned.SerialNumber;
+                    _settings.DeviceSecret = provisioned.DeviceSecret;
+                    _settings.DeviceServerUrl = serverKey;
+                    _settings.SchoolName = provisioned.SchoolName ?? "";
+                    _settings.ClassName = "";
+                    _settings.ClientType = provisioned.ClientType ?? DeviceMessageApi.DefaultClientType;
+                    _settings.RegistrationSource = provisioned.RegistrationSource ?? "";
+                    _settings.AutoEnrolled = true;
+                    _settings.AutoEnrollToken = "";
+                    _settings.Save();
+                    ClassNameBox.Text = "";
+                    EnrollmentCodeBox.Text = "";
+                    RefreshConnectionForm();
+                    SetConnectionMessage("已接入，等待管理员认领并绑定班级", false);
+                    AppendLog("设备自动接入成功，等待管理员认领并绑定班级");
                 }
-                if (enrollmentCode.Length != 6 || !enrollmentCode.All(char.IsAsciiLetterOrDigit) || !enrollmentCode.Any(char.IsAsciiLetter) || !enrollmentCode.Any(char.IsAsciiDigit))
+                else
                 {
-                    SetConnectionMessage("设备安装码应为 6 位字母和数字混合，不区分大小写。", true);
-                    EnrollmentCodeBox.Focus();
-                    ConnectButton.IsEnabled = true;
-                    return;
+                    var enrollmentCode = EnrollmentCodeBox.Text.Trim().ToUpperInvariant();
+                    var className = ClassNameBox.Text.Trim();
+                    if (enrollmentCode.Length == 0)
+                    {
+                        SetConnectionMessage("请填写学校成员生成的 6 位设备安装码（字母和数字混合）。", true);
+                        EnrollmentCodeBox.Focus();
+                        ConnectButton.IsEnabled = true;
+                        return;
+                    }
+                    if (enrollmentCode.Length != 6 || !enrollmentCode.All(char.IsAsciiLetterOrDigit) || !enrollmentCode.Any(char.IsAsciiLetter) || !enrollmentCode.Any(char.IsAsciiDigit))
+                    {
+                        SetConnectionMessage("设备安装码应为 6 位字母和数字混合，不区分大小写。", true);
+                        EnrollmentCodeBox.Focus();
+                        ConnectButton.IsEnabled = true;
+                        return;
+                    }
+                    if (className.Length == 0)
+                    {
+                        SetConnectionMessage("请填写班级名称，再点击「连接并绑定」。", true);
+                        ClassNameBox.Focus();
+                        ConnectButton.IsEnabled = true;
+                        return;
+                    }
+                    SetConnectionMessage("正在用设备安装码注册并绑定班级…", false);
+                    AppendLog("正在使用一次性设备安装码注册设备…");
+                    provisioned = await DeviceMessageApi.ProvisionAsync(server, enrollmentCode, className, default, DeviceMessageApi.DefaultClientType, Environment.MachineName);
+                    deviceId = provisioned.DeviceId;
+                    _settings.DeviceId = deviceId.ToString();
+                    _settings.SerialNumber = provisioned.SerialNumber;
+                    _settings.DeviceSecret = provisioned.DeviceSecret;
+                    _settings.DeviceServerUrl = serverKey;
+                    _settings.SchoolName = provisioned.SchoolName ?? "";
+                    _settings.ClassName = provisioned.ClassroomName ?? className;
+                    _settings.ClientType = provisioned.ClientType ?? DeviceMessageApi.DefaultClientType;
+                    _settings.RegistrationSource = provisioned.RegistrationSource ?? "";
+                    _settings.AutoEnrolled = false;
+                    ClassNameBox.Text = _settings.ClassName;
+                    EnrollmentCodeBox.Text = "";
+                    _settings.Save();
+                    RefreshConnectionForm();
+                    SetConnectionMessage("设备注册并绑定成功，正在连接服务器…", false);
+                    AppendLog($"设备注册成功并已绑定班级：{_settings.SchoolName} · {_settings.ClassName}");
                 }
-                if (className.Length == 0)
-                {
-                    SetConnectionMessage("请填写班级名称，再点击「连接并绑定」。", true);
-                    ClassNameBox.Focus();
-                    ConnectButton.IsEnabled = true;
-                    return;
-                }
-                SetConnectionMessage("正在用设备安装码注册并绑定班级…", false);
-                AppendLog("正在使用一次性设备安装码注册设备…");
-                var provisioned = await DeviceMessageApi.ProvisionAsync(server, enrollmentCode, className);
-                deviceId = provisioned.DeviceId;
-                _settings.DeviceId = deviceId.ToString();
-                _settings.SerialNumber = provisioned.SerialNumber;
-                _settings.DeviceSecret = provisioned.DeviceSecret;
-                _settings.DeviceServerUrl = serverKey;
-                _settings.SchoolName = provisioned.SchoolName ?? "";
-                _settings.ClassName = provisioned.ClassroomName ?? className;
-                ClassNameBox.Text = _settings.ClassName;
-                EnrollmentCodeBox.Text = "";
-                _settings.Save();
-                RefreshConnectionForm();
-                SetConnectionMessage("设备注册并绑定成功，正在连接服务器…", false);
-                AppendLog($"设备注册成功并已绑定班级：{_settings.SchoolName} · {_settings.ClassName}");
             }
             catch (Exception error) when (IsTimeoutException(error))
             {
                 ConnectButton.IsEnabled = true;
-                _settings.DeviceId = "";
-                _settings.SerialNumber = "";
-                _settings.DeviceSecret = "";
-                _settings.DeviceServerUrl = "";
-                _settings.SchoolName = "";
-                _settings.SchoolAddress = "";
+                ClearDeviceIdentity(keepClassName: true);
                 _settings.Save();
-                EnrollmentCodeBox.Text = "";
                 RefreshConnectionForm();
-                SetConnectionMessage("绑定超时：已自动切换到「重新绑定设备」，请重新生成并输入新的 6 位设备安装码后再试。若提示班级被占用，请先在网页设备管理删除刚才超时的设备。", true);
-                EnrollmentCodeBox.Focus();
-                AppendLog("设备绑定超时，已清空安装码并要求重新输入。");
+                if (autoEnroll)
+                {
+                    SetConnectionMessage("自动接入超时：请检查网络或服务器地址后重试（自动接入令牌已保留）。", true);
+                    AppendLog("自动接入超时，稍后可使用同一令牌重试。");
+                }
+                else
+                {
+                    EnrollmentCodeBox.Text = "";
+                    SetConnectionMessage("绑定超时：已自动切换到「重新绑定设备」，请重新生成并输入新的 6 位设备安装码后再试。若提示班级被占用，请先在网页设备管理删除刚才超时的设备。", true);
+                    EnrollmentCodeBox.Focus();
+                    AppendLog("设备绑定超时，已清空安装码并要求重新输入。");
+                }
                 return;
             }
             catch (Exception error)
             {
                 ConnectButton.IsEnabled = true;
-                SetConnectionMessage("注册失败：" + error.Message, true);
-                AppendLog("设备注册失败：" + error.Message);
+                if (autoEnroll)
+                {
+                    SetConnectionMessage("自动接入失败：" + error.Message, true);
+                    AppendLog("自动接入失败：" + DescribeError(error));
+                }
+                else
+                {
+                    SetConnectionMessage("注册失败：" + error.Message, true);
+                    AppendLog("设备注册失败：" + error.Message);
+                }
                 return;
             }
             if (_connection is not null) return;
@@ -310,11 +470,16 @@ public partial class MainWindow : Window
         connection.TextReceived += OnTextReceived;
         _messageApi = new DeviceMessageApi(server, deviceId, _settings.DeviceSecret);
         _shownAwaitingAck.Clear();
+        _wsConnected = false;
+        _deviceReady = !_settings.AutoEnrolled;
+        _lastPolicyFetchAt = DateTime.MinValue;
+        _lastTelemetryAt = DateTime.MinValue;
         _messagePollCts = new CancellationTokenSource();
-        _messagePollTask = RunMessagePollingAsync(_messagePollCts.Token);
+        _messagePollTask = RunDeviceLoopAsync(_messagePollCts.Token);
         _connection = connection;
         ConnectButton.IsEnabled = false;
         DisconnectButton.IsEnabled = true;
+        RefreshConnectionForm();
         AppendLog($"正在连接 {server.Authority} …");
         connection.Start();
         BeginConnectionTimeoutWatchdog();
@@ -350,6 +515,9 @@ public partial class MainWindow : Window
             _messagePollCts.Dispose();
             _messagePollCts = null;
         }
+        _wsConnected = false;
+        _deviceReady = false;
+        if (_messageApi is not null) await ReportTelemetryAsync(force: true);
         _messageApi?.Dispose();
         _messageApi = null;
         if (connection is not null)
@@ -413,42 +581,88 @@ public partial class MainWindow : Window
     {
         Dispatcher.Invoke(() =>
         {
+            _wsConnected = online;
             SetOnline(online, online ? "在线" : "离线，正在重连…");
             AppendLog(online ? "WebSocket 已连接" : "WebSocket 已断开");
             if (online)
             {
                 StopConnectionTimeoutWatchdog();
-                SaveClassConfigButton.Visibility = Visibility.Visible;
-                SetConnectionMessage("已连接服务器，正在读取班级绑定…", false);
-                _ = ProcessPendingMessagesAsync(_messagePollCts?.Token ?? CancellationToken.None);
+                if (_settings.AutoEnrolled) SaveClassConfigButton.Visibility = Visibility.Collapsed;
+                SetConnectionMessage(_settings.AutoEnrolled ? "已接入，等待管理员认领并绑定班级" : "已连接服务器，正在读取班级绑定…", false);
+                RefreshConnectionForm();
                 _ = LoadDeviceSetupAsync();
+                _ = RefreshPolicyAsync(force: true);
+                _ = ReportTelemetryAsync(force: true);
+                if (_deviceReady) _ = ProcessPendingMessagesAsync(_messagePollCts?.Token ?? CancellationToken.None);
             }
             else if (_connection is not null)
             {
                 SetConnectionMessage("连接已断开，正在自动重连…", true);
                 BeginConnectionTimeoutWatchdog();
+                _ = ReportTelemetryAsync(force: true);
             }
         });
     }
 
     private void OnTextReceived(string text)
     {
+        // 隐私：只解析并记录事件类型，绝不记录 WebSocket JSON 原文（可能含消息正文/标题/发送人）。
+        var eventType = ParseEventType(text);
         Dispatcher.Invoke(() =>
         {
-            AppendLog(text);
-            if (text.Contains("\"new_message\"")) _ = ProcessPendingMessagesAsync(_messagePollCts?.Token ?? CancellationToken.None);
+            AppendLog($"收到 WebSocket 事件：{eventType ?? "未知"}");
+            switch (eventType)
+            {
+                case "new_message":
+                    _ = ProcessPendingMessagesAsync(_messagePollCts?.Token ?? CancellationToken.None);
+                    break;
+                case "policy_changed":
+                    _ = RefreshPolicyAsync(force: true);
+                    break;
+                case "configuration_changed":
+                    _ = ReloadConfigurationAsync();
+                    break;
+            }
         });
     }
 
-    private async Task RunMessagePollingAsync(CancellationToken ct)
+    private static string? ParseEventType(string text)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("type", out var type)
+                && type.ValueKind == JsonValueKind.String)
+                return type.GetString();
+        }
+        catch (JsonException) { }
+        return null;
+    }
+
+    private async Task ReloadConfigurationAsync()
+    {
+        await LoadDeviceSetupAsync();
+        _ = ReportTelemetryAsync(force: true);
+        if (_deviceReady) _ = ProcessPendingMessagesAsync(_messagePollCts?.Token ?? CancellationToken.None);
+        _ = RefreshPolicyAsync(force: true);
+    }
+
+    private async Task RunDeviceLoopAsync(CancellationToken ct)
     {
         try
         {
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(TimeSpan.FromSeconds(15), ct);
-                await ProcessPendingMessagesAsync(ct);
-                _ = UploadDiagnosticsAsync("定时上报");
+                if (_deviceReady) await ProcessPendingMessagesAsync(ct);
+                if (!ct.IsCancellationRequested && DateTime.UtcNow - _lastPolicyFetchAt >= TimeSpan.FromMinutes(5)) await RefreshPolicyAsync(force: false, ct);
+                if (!ct.IsCancellationRequested) await ReportTelemetryAsync(force: false, ct);
+                if (!ct.IsCancellationRequested) _ = UploadDiagnosticsAsync("定时上报");
+                var updateInterval = _waitingForTarget ? TimeSpan.FromMinutes(5) : TimeSpan.FromMinutes(30);
+                if (!ct.IsCancellationRequested && _policyAutoUpdateEnabled && !_updateCheckRunning && _pendingUpdate is null && DateTime.UtcNow - _lastUpdateCheckAt >= updateInterval)
+                    _ = CheckForUpdatesAsync(silent: true);
+                TryAutoInstallIfReady();
             }
         }
         catch (OperationCanceledException) { }
@@ -457,13 +671,14 @@ public partial class MainWindow : Window
     private async Task ProcessPendingMessagesAsync(CancellationToken ct = default)
     {
         var api = _messageApi;
-        if (api is null) return;
+        if (api is null || !_deviceReady) return;
         try { if (!await _messageGate.WaitAsync(0, ct)) return; }
         catch (OperationCanceledException) { return; }
         try
         {
             foreach (var message in await api.PullAsync(ct))
             {
+                _notificationsReceived++;
                 if (_shownAwaitingAck.Add(message.MessageId)) Dispatcher.Invoke(() => ShowMessage(message));
                 await api.AcknowledgeAsync(message.MessageId, ct);
                 _shownAwaitingAck.Remove(message.MessageId);
@@ -473,11 +688,14 @@ public partial class MainWindow : Window
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception error)
         {
+            _notificationsFailed++;
             var unauthorized = error.Message.Contains("(401");
             Dispatcher.Invoke(() =>
             {
-                AppendLog("拉取或确认消息失败：" + error.Message);
-                if (unauthorized) SetConnectionMessage("设备身份已失效（可能已在后台被删除或停用）。请点击「重新绑定设备」，再填写新的 6 位设备安装码。", true);
+                AppendLog("拉取或确认消息失败：" + DescribeError(error));
+                if (unauthorized) SetConnectionMessage(_settings.AutoEnrolled
+                    ? "设备身份已失效（可能已在后台被删除或停用）。请联系管理员在网页端重新接入该设备。"
+                    : "设备身份已失效（可能已在后台被删除或停用）。请点击「重新绑定设备」，再填写新的 6 位设备安装码。", true);
             });
         }
         finally { _messageGate.Release(); }
@@ -505,15 +723,25 @@ public partial class MainWindow : Window
     {
         if (!config.Configured)
         {
-            SaveClassConfigButton.Visibility = Visibility.Visible;
-            SetConnectionMessage("服务器已连接，但设备尚未绑定班级。请填写班级名称并点击「更新班级绑定」。", true);
+            _deviceReady = false;
+            RefreshConnectionForm();
+            if (_settings.AutoEnrolled)
+            {
+                SetConnectionMessage("已接入，等待管理员认领并绑定班级", false);
+            }
+            else
+            {
+                SetConnectionMessage("服务器已连接，但设备尚未绑定班级。请填写班级名称并点击「更新班级绑定」。", true);
+            }
             return;
         }
+        _deviceReady = true;
         ClassNameBox.Text = config.ClassroomName ?? "";
         _settings.ClassName = ClassNameBox.Text;
         _settings.SchoolName = config.SchoolName ?? "";
         _settings.SchoolAddress = config.SchoolAddress ?? "";
         _settings.Save();
+        RefreshConnectionForm();
         var trayText = $"CampusRelay · {config.SchoolName} · {config.ClassroomName}";
         if (_trayIcon is not null) _trayIcon.Text = trayText.Length > 63 ? trayText[..63] : trayText;
         SetConnectionMessage($"已连接并绑定：{config.SchoolName} · {config.ClassroomName}");
@@ -530,6 +758,8 @@ public partial class MainWindow : Window
         {
             if (config.Configured && !string.IsNullOrWhiteSpace(config.SchoolName))
                 _trayIcon.ShowBalloonTip(6000, "CampusRelay已启动", $"当前学校：{config.SchoolName}\n当前班级：{config.ClassroomName}", Forms.ToolTipIcon.Info);
+            else if (_settings.AutoEnrolled)
+                _trayIcon.ShowBalloonTip(6000, "CampusRelay已启动", "设备已接入，等待管理员认领并绑定班级", Forms.ToolTipIcon.Info);
             else
                 _trayIcon.ShowBalloonTip(6000, "CampusRelay已启动", "当前尚未配置学校，请打开应用界面进行首次配置", Forms.ToolTipIcon.Info);
         }
@@ -540,6 +770,11 @@ public partial class MainWindow : Window
     {
         var api = _messageApi;
         if (api is null) { SetConnectionMessage("请先连接设备，再更新班级绑定。", true); return; }
+        if (_settings.AutoEnrolled)
+        {
+            SetConnectionMessage("自动接入设备由管理员在网页端认领并绑定班级，客户端不提供修改班级入口。", true);
+            return;
+        }
         var className = ClassNameBox.Text.Trim();
         if (className.Length == 0) { SetConnectionMessage("请填写班级名称。", true); ClassNameBox.Focus(); return; }
         if (string.Equals(className, _settings.ClassName.Trim(), StringComparison.OrdinalIgnoreCase))
@@ -571,13 +806,8 @@ public partial class MainWindow : Window
             MessageBoxImage.Warning);
         if (answer != MessageBoxResult.Yes) return;
         if (_connection is not null) await DisconnectAsync();
-        _settings.DeviceId = "";
-        _settings.SerialNumber = "";
-        _settings.DeviceSecret = "";
-        _settings.DeviceServerUrl = "";
-        _settings.SchoolName = "";
-        _settings.SchoolAddress = "";
-        _settings.ClassName = "";
+        ClearDeviceIdentity();
+        _settings.AutoEnrollToken = "";
         _settings.Save();
         EnrollmentCodeBox.Text = "";
         ClassNameBox.Text = "";
@@ -616,7 +846,8 @@ public partial class MainWindow : Window
         MessagePanel.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(Math.Clamp(messageOpacity, 60, 95) * 2.55), 30, 46, 82));
         MessagePanel.Visibility = Visibility.Visible;
         MessageEmptyText.Visibility = Visibility.Collapsed;
-        AppendLog($"收到消息 #{message.MessageId}：{message.DisplayTitle()}");
+        // 隐私：日志只保留消息 ID 与类型，不写标题、发送人与正文。
+        AppendLog($"收到消息 #{message.MessageId}（类型：{message.MessageType}）");
         LocalMessageHistory.Append(message);
         RefreshMessageHistory();
         EnqueueNotification(message);
@@ -639,14 +870,15 @@ public partial class MainWindow : Window
                 : null;
             var window = new NotificationWindow(next, null, _settings.FadeAnimationEnabled, next.MessageType == "text" ? _settings.NotificationOpacityNormal : _settings.NotificationOpacityOther, confirmAction);
             _notificationWindow = window;
-            window.Closed += (_, _) => { _notificationWindow = null; ShowNextNotification(); };
+            window.Closed += (_, _) => { _notificationWindow = null; ShowNextNotification(); TryAutoInstallIfReady(); };
             window.Show();
             if (_settings.SoundEnabled) NotificationSound.Play(_settings.SoundVolume);
         }
         catch (Exception error)
         {
+            _notificationsFailed++;
             _notificationWindow = null;
-            AppendLog("显示醒目通知失败：" + error.Message);
+            AppendLog("显示醒目通知失败：" + DescribeError(error));
             ShowNextNotification();
         }
     }
@@ -674,18 +906,23 @@ public partial class MainWindow : Window
         catch (Exception) { /* 日志写入失败不能阻止消息接收 */ }
     }
 
-    private async Task UploadDiagnosticsAsync(string reason, bool force = false)
+    private async Task UploadDiagnosticsAsync(string reason, bool force = false, bool manual = false)
     {
         var api = _messageApi;
         if (api is null) return;
-        if (!force && DateTime.UtcNow - _lastDiagnosticsUploadAt < TimeSpan.FromMinutes(5)) return;
+        if (!manual)
+        {
+            // 隐私设置关闭时停止自动诊断上报；手动上传不受影响。
+            if (!_settings.DiagnosticsUploadEnabled) return;
+            if (!force && DateTime.UtcNow - _lastDiagnosticsUploadAt < TimeSpan.FromMinutes(5)) return;
+        }
         _lastDiagnosticsUploadAt = DateTime.UtcNow;
         try
         {
             var currentLog = Dispatcher.CheckAccess() ? LogBox.Text : Dispatcher.Invoke(() => LogBox.Text);
             if (currentLog.Length > 48000) currentLog = currentLog[^48000..];
             var logs = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] 上报原因：{reason}{Environment.NewLine}设备：{_settings.SchoolName} · {_settings.ClassName}{Environment.NewLine}{currentLog}";
-            await api.UploadDiagnosticsAsync(ClientUpdater.CurrentVersionText, logs, _messagePollCts?.Token ?? CancellationToken.None);
+            await api.UploadDiagnosticsAsync(ClientUpdater.CurrentVersionText, logs, manual ? CancellationToken.None : (_messagePollCts?.Token ?? CancellationToken.None));
             if (force) Dispatcher.Invoke(() => DiagnosticsStatusText.Text = $"诊断日志已上传 · {DateTime.Now:HH:mm:ss}");
         }
         catch (OperationCanceledException) { }
@@ -700,8 +937,15 @@ public partial class MainWindow : Window
         if (_messageApi is null) { DiagnosticsStatusText.Text = "请先连接服务器。"; return; }
         UploadDiagnosticsButton.IsEnabled = false;
         DiagnosticsStatusText.Text = "正在上传诊断日志…";
-        try { await UploadDiagnosticsAsync("手动上传", force: true); }
+        try { await UploadDiagnosticsAsync("手动上传", force: true, manual: true); }
         finally { UploadDiagnosticsButton.IsEnabled = true; }
+    }
+
+    private void DiagnosticsUploadCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.DiagnosticsUploadEnabled = DiagnosticsUploadCheckBox.IsChecked == true;
+        _settings.Save();
+        AppendLog(_settings.DiagnosticsUploadEnabled ? "已开启自动诊断日志上传" : "已关闭自动诊断日志上传（手动上传仍可用）");
     }
 
     private void ClearLogsButton_Click(object sender, RoutedEventArgs e)
@@ -721,7 +965,7 @@ public partial class MainWindow : Window
     private void RefreshDeviceInfo()
     {
         if (DeviceInfoText is null) return;
-        DeviceInfoText.Text = $"客户端版本：v{ClientUpdater.CurrentVersionText}\n服务器地址：{_settings.ServerUrl}\n设备 ID：{_settings.DeviceId}\n设备序列号：{_settings.SerialNumber}\n学校：{_settings.SchoolName}\n班级：{_settings.ClassName}\n配置文件：{ClientSettings.SettingsPath}\n日志目录：{LogsRoot}";
+        DeviceInfoText.Text = $"客户端版本：v{ClientUpdater.CurrentVersionText}\n接入方式：{(_settings.AutoEnrolled ? "自动接入（等待管理员认领时可无班级）" : "设备安装码")}\n服务器地址：{_settings.ServerUrl}\n设备 ID：{_settings.DeviceId}\n设备序列号：{_settings.SerialNumber}\n学校：{_settings.SchoolName}\n班级：{_settings.ClassName}\n配置文件：{ClientSettings.SettingsPath}\n日志目录：{LogsRoot}";
     }
 
     private void RefreshMessageHistory()
@@ -734,39 +978,309 @@ public partial class MainWindow : Window
 
     private async Task CheckForUpdatesAsync(bool silent)
     {
-        if (_updateCheckRunning) return;
+        if (_updateCheckRunning) { _updateCheckRequested = true; return; }
         _updateCheckRunning = true;
+        _lastUpdateCheckAt = DateTime.UtcNow;
         CheckUpdateButton.IsEnabled = false;
         if (!silent) UpdateStatusText.Text = "正在检查更新…";
         try
         {
-            var update = await ClientUpdater.CheckLatestAsync();
-            if (update is null)
+            // 只接受带有效 RSA-PSS 签名的 releases.json。
+            var result = await ClientUpdater.CheckForUpdateAsync(_policyTargetVersion, _policyUpdateChannel);
+            _waitingForTarget = result.WaitingForTarget;
+            if (result.WaitingForTarget)
             {
                 _pendingUpdate = null;
                 _downloadedUpdatePath = null;
                 InstallUpdateButton.IsEnabled = false;
-                UpdateStatusText.Text = $"当前已是最新版本 v{ClientUpdater.CurrentVersionText}。";
+                _settings.PendingVersion = result.TargetVersion ?? "";
+                _settings.Save();
+                SetUpdateState("waiting_target", result.Message);
+                return;
+            }
+            if (result.Update is null)
+            {
+                _pendingUpdate = null;
+                _downloadedUpdatePath = null;
+                InstallUpdateButton.IsEnabled = false;
+                if (!string.Equals(_updateStatus, "installing", StringComparison.OrdinalIgnoreCase))
+                {
+                    _settings.PendingVersion = "";
+                    _settings.Save();
+                }
+                SetUpdateState("idle", string.IsNullOrEmpty(result.Message) ? $"当前已是最新版本 v{ClientUpdater.CurrentVersionText}。" : result.Message);
+                return;
+            }
+            var update = result.Update;
+            if (_pendingUpdate is not null && _downloadedUpdatePath is not null && File.Exists(_downloadedUpdatePath) && update.Version.CompareTo(_pendingUpdate.Version) == 0)
+            {
+                // 同一版本已下载完成：不重复下载，保留手动安装按钮。
+                _pendingUpdate = update;
+                InstallUpdateButton.IsEnabled = true;
+                SetUpdateState("ready", $"新版本 v{update.VersionText} 已下载，点击“重启并更新”完成安装。");
+                TryAutoInstallIfReady();
                 return;
             }
             _pendingUpdate = update;
-            UpdateStatusText.Text = $"发现新版本 v{update.VersionText}，正在下载…";
+            _settings.PendingVersion = update.VersionText;
+            _settings.Save();
+            SetUpdateState("downloading", $"发现新版本 v{update.VersionText}，正在下载…");
             var progress = new Progress<double>(value => UpdateStatusText.Text = $"正在下载 v{update.VersionText}… {value:P0}");
             var downloadStatus = new Progress<string>(text => UpdateStatusText.Text = text);
-            _downloadedUpdatePath = await ClientUpdater.DownloadAsync(update, progress, downloadStatus);
-            UpdateStatusText.Text = $"新版本 v{update.VersionText} 已下载，点击“重启并更新”完成安装。";
+            var downloadedPath = await ClientUpdater.DownloadAsync(update, progress, downloadStatus);
+            if (!ReferenceEquals(_pendingUpdate, update) || !IsUpdateStillEligible(update))
+            {
+                // 下载期间策略变化（例如 target_version 被修改）：丢弃该更新包并按最新策略重新判定。
+                _pendingUpdate = null;
+                _downloadedUpdatePath = null;
+                InstallUpdateButton.IsEnabled = false;
+                TryDeleteFile(downloadedPath);
+                _ = CheckForUpdatesAsync(silent: true);
+                return;
+            }
+            _downloadedUpdatePath = downloadedPath;
+            SetUpdateState("ready", $"新版本 v{update.VersionText} 已下载，点击“重启并更新”完成安装。");
             InstallUpdateButton.IsEnabled = true;
-            if (silent) _trayIcon?.ShowBalloonTip(4000, "CampusRelay 新版本", $"v{update.VersionText} 已下载，打开设置可重启更新。", Forms.ToolTipIcon.Info);
+            if (silent && !_policyAutoUpdateEnabled) _trayIcon?.ShowBalloonTip(4000, "CampusRelay 新版本", $"v{update.VersionText} 已下载，打开设置可重启更新。", Forms.ToolTipIcon.Info);
+            TryAutoInstallIfReady();
         }
         catch (Exception error)
         {
-            UpdateStatusText.Text = "检查更新失败：" + error.Message;
+            _waitingForTarget = false;
+            SetUpdateState("failed", "检查更新失败：" + error.Message);
         }
         finally
         {
             _updateCheckRunning = false;
             CheckUpdateButton.IsEnabled = true;
+            if (_updateCheckRequested)
+            {
+                _updateCheckRequested = false;
+                _ = CheckForUpdatesAsync(silent: true);
+            }
         }
+    }
+
+    private bool IsUpdateStillEligible(ClientUpdateInfo update)
+    {
+        if (update.Version.CompareTo(ClientUpdater.CurrentVersion) <= 0) return false;
+        if (!string.IsNullOrWhiteSpace(_policyTargetVersion) && ClientUpdater.TryParseVersion(_policyTargetVersion, out var target) && update.Version.CompareTo(target) != 0) return false;
+        if (!string.IsNullOrWhiteSpace(_policyUpdateChannel) && !string.IsNullOrWhiteSpace(update.Channel) && !string.Equals(_policyUpdateChannel.Trim(), update.Channel.Trim(), StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
+    }
+
+    private void SetUpdateState(string code, string uiText)
+    {
+        _updateStatus = code;
+        UpdateStatusText.Text = uiText;
+        _ = ReportTelemetryAsync(force: true);
+    }
+
+    private bool IsWithinInstallWindow() => UpdateSchedule.IsWithinWindow(_policyInstallWindowStart, _policyInstallWindowEnd, TimeOnly.FromDateTime(DateTime.Now));
+
+    private bool HasPendingNotifications() => _notificationWindow is not null || _notificationQueue.Count > 0;
+
+    private bool HasPendingConfirmation()
+    {
+        if (_notificationWindow is { RequiresConfirmation: true }) return true;
+        return _notificationQueue.Any(item => item.RequiresConfirmation && item.MessageType != "text");
+    }
+
+    /// <summary>自动安装门禁：策略允许自动更新+自动安装、处于安装时间窗、且没有显示中的通知/待确认消息。</summary>
+    private void TryAutoInstallIfReady()
+    {
+        if (_installingUpdate) return;
+        var update = _pendingUpdate;
+        if (update is null || string.IsNullOrEmpty(_downloadedUpdatePath) || !File.Exists(_downloadedUpdatePath)) return;
+        if (!IsUpdateStillEligible(update))
+        {
+            _pendingUpdate = null;
+            _downloadedUpdatePath = null;
+            InstallUpdateButton.IsEnabled = false;
+            _ = CheckForUpdatesAsync(silent: true);
+            return;
+        }
+        if (!_policyAutoUpdateEnabled || !_policyAutoInstallEnabled) return;
+        if (!IsWithinInstallWindow())
+        {
+            if (_updateStatus == "ready") UpdateStatusText.Text = $"新版本 v{update.VersionText} 已下载，等待安装时段（{_policyInstallWindowStart}-{_policyInstallWindowEnd}）后自动安装。";
+            return;
+        }
+        if (HasPendingNotifications())
+        {
+            if (_updateStatus == "ready") UpdateStatusText.Text = $"新版本 v{update.VersionText} 已下载，等待当前通知全部处理完成后自动安装。";
+            return;
+        }
+        _ = StartUpdateInstallAsync(manual: false);
+    }
+
+    private async Task StartUpdateInstallAsync(bool manual)
+    {
+        if (_installingUpdate) return;
+        var update = _pendingUpdate;
+        var zipPath = _downloadedUpdatePath;
+        if (update is null || string.IsNullOrEmpty(zipPath) || !File.Exists(zipPath))
+        {
+            UpdateStatusText.Text = "更新包不存在，请重新检查更新。";
+            return;
+        }
+        _installingUpdate = true;
+        InstallUpdateButton.IsEnabled = false;
+        try
+        {
+            UpdateStatusText.Text = $"正在安装 v{update.VersionText}，应用即将重启…";
+            AppendLog(manual ? "开始手动安装更新…" : "满足自动更新条件，开始自动安装更新…");
+            _updateStatus = "installing";
+            // 安装前持久化升级状态，下次启动据此上报 updated / failed。
+            _settings.UpdateStatus = "installing";
+            _settings.PendingVersion = update.VersionText;
+            _settings.Save();
+            await ReportTelemetryAsync(force: true, CancellationToken.None);
+            _allowExit = true;
+            if (_trayIcon is not null) { _trayIcon.Visible = false; _trayIcon.Dispose(); _trayIcon = null; }
+            await DisconnectAsync();
+            ClientUpdater.StartApply(zipPath);
+            Close();
+        }
+        catch (Exception error)
+        {
+            _allowExit = false;
+            _installingUpdate = false;
+            _updateStatus = "failed";
+            _settings.UpdateStatus = "";
+            _settings.Save();
+            UpdateStatusText.Text = "启动更新失败：" + error.Message;
+            InstallUpdateButton.IsEnabled = true;
+        }
+    }
+
+    private async Task RefreshPolicyAsync(bool force, CancellationToken ct = default)
+    {
+        var api = _messageApi;
+        if (api is null) return;
+        if (!force && DateTime.UtcNow - _lastPolicyFetchAt < TimeSpan.FromMinutes(5)) return;
+        _lastPolicyFetchAt = DateTime.UtcNow;
+        try
+        {
+            var policy = await api.GetPolicyAsync(ct);
+            if (ct.IsCancellationRequested) return;
+            Dispatcher.Invoke(() => ApplyPolicy(policy));
+            AppendLog($"已获取远程策略 rev {policy.Revision}");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            // 失败保留上一版策略（内存与 ClientSettings 均不改动）。
+            AppendLog("获取远程策略失败：" + DescribeError(error));
+        }
+    }
+
+    private void ApplyPolicy(DevicePolicy policy)
+    {
+        var beforeKey = $"{_policyAutoUpdateEnabled}|{_policyTargetVersion}|{_policyUpdateChannel}";
+        _policyRevision = policy.Revision;
+        _settings.PolicyRevision = policy.Revision;
+        if (policy.TelemetryIntervalMinutes is int minutes)
+        {
+            _policyTelemetryIntervalMinutes = Math.Clamp(minutes <= 0 ? 5 : minutes, 1, 60);
+            _settings.TelemetryIntervalMinutes = _policyTelemetryIntervalMinutes;
+        }
+        if (policy.AutoUpdateEnabled is bool autoUpdate) { _policyAutoUpdateEnabled = autoUpdate; _settings.AutoUpdateEnabled = autoUpdate; }
+        if (policy.AutoInstallEnabled is bool autoInstall) { _policyAutoInstallEnabled = autoInstall; _settings.AutoInstallEnabled = autoInstall; }
+        if (policy.UpdateChannel is not null) { _policyUpdateChannel = policy.UpdateChannel.Trim(); _settings.UpdateChannel = _policyUpdateChannel; }
+        if (policy.TargetVersion is not null) { _policyTargetVersion = policy.TargetVersion.Trim(); _settings.TargetVersion = _policyTargetVersion; }
+        if (policy.InstallWindowStart is not null) { _policyInstallWindowStart = NormalizeWindowTime(policy.InstallWindowStart); _settings.InstallWindowStart = _policyInstallWindowStart; }
+        if (policy.InstallWindowEnd is not null) { _policyInstallWindowEnd = NormalizeWindowTime(policy.InstallWindowEnd); _settings.InstallWindowEnd = _policyInstallWindowEnd; }
+        if (policy.LogLevel is not null) { _policyLogLevel = policy.LogLevel.Trim(); _settings.LogLevel = _policyLogLevel; }
+        if (policy.DiagnosticsUploadEnabled is bool diagnosticsUpload)
+        {
+            _settings.DiagnosticsUploadEnabled = diagnosticsUpload;
+            DiagnosticsUploadCheckBox.IsChecked = diagnosticsUpload;
+        }
+        _settings.Save();
+        UpdatePolicyStatusText();
+        AppendLog($"远程策略已应用：rev {_policyRevision}，自动更新{(_policyAutoUpdateEnabled ? "开" : "关")}，自动安装{(_policyAutoInstallEnabled ? "开" : "关")}，遥测间隔 {_policyTelemetryIntervalMinutes} 分钟");
+        if (!string.Equals(beforeKey, $"{_policyAutoUpdateEnabled}|{_policyTargetVersion}|{_policyUpdateChannel}", StringComparison.Ordinal))
+            _ = CheckForUpdatesAsync(silent: true);
+        TryAutoInstallIfReady();
+    }
+
+    private static string NormalizeWindowTime(string? value)
+    {
+        var text = (value ?? "").Trim();
+        return UpdateSchedule.TryParseClock(text, out _) ? text : "";
+    }
+
+    private void UpdatePolicyStatusText()
+    {
+        if (PolicyStatusText is null) return;
+        if (_policyRevision <= 0)
+        {
+            PolicyStatusText.Text = "远程策略：尚未获取（连接服务器后自动获取）。";
+            return;
+        }
+        var parts = new List<string>
+        {
+            $"远程策略 rev {_policyRevision}",
+            _policyAutoUpdateEnabled ? "自动更新：开" : "自动更新：关",
+            _policyAutoInstallEnabled ? "自动安装：开" : "自动安装：关",
+            $"遥测间隔：{_policyTelemetryIntervalMinutes} 分钟",
+        };
+        if (!string.IsNullOrWhiteSpace(_policyUpdateChannel)) parts.Add("渠道：" + _policyUpdateChannel);
+        if (!string.IsNullOrWhiteSpace(_policyTargetVersion)) parts.Add("目标版本：v" + _policyTargetVersion.TrimStart('v', 'V'));
+        if (!string.IsNullOrWhiteSpace(_policyLogLevel)) parts.Add("日志级别：" + _policyLogLevel);
+        if (!string.IsNullOrWhiteSpace(_policyInstallWindowStart) || !string.IsNullOrWhiteSpace(_policyInstallWindowEnd))
+            parts.Add($"安装时段：{(_policyInstallWindowStart.Length == 0 ? "不限" : _policyInstallWindowStart)}-{(_policyInstallWindowEnd.Length == 0 ? "不限" : _policyInstallWindowEnd)}");
+        if (!_settings.DiagnosticsUploadEnabled) parts.Add("自动诊断上传：关");
+        PolicyStatusText.Text = string.Join(" · ", parts);
+    }
+
+    /// <summary>遥测只上报运行状态字段（不含消息内容/标题/发送人/日志文本/密钥）。force=true 用于状态变化，平时按策略间隔节流（最小 1 分钟）。</summary>
+    private async Task ReportTelemetryAsync(bool force, CancellationToken ct = default)
+    {
+        var api = _messageApi;
+        if (api is null) return;
+        var interval = TimeSpan.FromMinutes(Math.Clamp(_policyTelemetryIntervalMinutes <= 0 ? 5 : _policyTelemetryIntervalMinutes, 1, 60));
+        var now = DateTime.UtcNow;
+        if (!force && now - _lastTelemetryAt < interval) return;
+        _lastTelemetryAt = now;
+        try
+        {
+            var telemetry = new DeviceTelemetry(
+                ClientUpdater.CurrentVersionText,
+                Environment.OSVersion.VersionString,
+                (long)Math.Max(0, (now - _startedAtUtc).TotalSeconds),
+                _wsConnected && (_connection?.IsOnline ?? false),
+                _notificationsReceived,
+                _notificationsFailed,
+                string.IsNullOrWhiteSpace(_updateStatus) ? "idle" : _updateStatus,
+                _settings.PendingVersion ?? "",
+                _policyRevision);
+            await api.SendTelemetryAsync(telemetry, ct);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            if (Dispatcher.CheckAccess()) AppendLog("遥测上报失败：" + DescribeError(error));
+        }
+    }
+
+    /// <summary>日志安全描述：只记录异常类型与 HTTP 状态码，不写响应正文/服务器细节。</summary>
+    private static string DescribeError(Exception error)
+    {
+        var message = error.Message ?? "";
+        var index = message.IndexOf("HTTP ", StringComparison.OrdinalIgnoreCase);
+        if (index >= 0)
+        {
+            var digits = new string(message.Skip(index + 5).Take(3).TakeWhile(char.IsDigit).ToArray());
+            if (digits.Length == 3) return $"{error.GetType().Name} (HTTP {digits})";
+        }
+        return error.GetType().Name;
     }
 
     private async void CheckUpdateButton_Click(object sender, RoutedEventArgs e)
@@ -781,21 +1295,11 @@ public partial class MainWindow : Window
             UpdateStatusText.Text = "更新包不存在，请重新检查更新。";
             return;
         }
-        InstallUpdateButton.IsEnabled = false;
-        try
+        if (HasPendingConfirmation())
         {
-            var zipPath = _downloadedUpdatePath;
-            _allowExit = true;
-            if (_trayIcon is not null) { _trayIcon.Visible = false; _trayIcon.Dispose(); _trayIcon = null; }
-            await DisconnectAsync();
-            ClientUpdater.StartApply(zipPath);
-            Close();
+            UpdateStatusText.Text = "当前有通知正在等待确认，请先处理通知后再安装更新。";
+            return;
         }
-        catch (Exception error)
-        {
-            _allowExit = false;
-            UpdateStatusText.Text = "启动更新失败：" + error.Message;
-            InstallUpdateButton.IsEnabled = true;
-        }
+        await StartUpdateInstallAsync(manual: true);
     }
 }

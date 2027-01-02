@@ -1,5 +1,7 @@
 using CampusRelayClient.App;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 
 if (args.Contains("--version-check")) { Console.WriteLine("CLIENT_VERSION " + ClientUpdater.CurrentVersionText); return; }
 
@@ -12,6 +14,83 @@ if (args.Contains("--title-check"))
         if (title != $"张老师 - 放假通知（{expected}）") throw new Exception("unexpected title: " + title);
     }
     Console.WriteLine("TITLE_EMPTY " + new DeviceMessage(1, null, "正文", "text", null, SenderName: "张老师").DisplayTitle());
+    return;
+}
+
+if (args.Contains("--signed-manifest-check"))
+{
+    // 仅用本地测试密钥验证签名校验的成功/失败路径（不代表发布公钥）。
+    using var testKey = RSA.Create(2048);
+    var manifestJson = "{\"generated_at\":\"2027-01-01T00:00:00Z\",\"latest\":{\"version\":\"9.9.9\",\"tag\":\"v9.9.9\",\"file\":\"/files/CampusRelayClient-v9.9.9-win-x64.zip\",\"filename\":\"CampusRelayClient-v9.9.9-win-x64.zip\",\"size\":123,\"sha256\":\"" + new string('a', 64) + "\",\"github_url\":\"https://github.com/CampusRelay/CampusRelayClient/releases/download/v9.9.9/CampusRelayClient-v9.9.9-win-x64.zip\",\"channel\":\"stable\",\"min_version\":\"1.0.0\"}}";
+    var manifestBytes = Encoding.UTF8.GetBytes(manifestJson);
+    var signature = testKey.SignData(manifestBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+    var testPublicKey = Convert.ToBase64String(testKey.ExportSubjectPublicKeyInfo());
+    if (!ClientUpdater.VerifyManifestSignature(manifestBytes, signature, testPublicKey)) throw new Exception("valid signature rejected");
+    var tampered = (byte[])manifestBytes.Clone(); tampered[10] ^= 0xFF;
+    if (ClientUpdater.VerifyManifestSignature(tampered, signature, testPublicKey)) throw new Exception("tampered manifest accepted");
+    using (var otherKey = RSA.Create(2048))
+    {
+        if (ClientUpdater.VerifyManifestSignature(manifestBytes, signature, Convert.ToBase64String(otherKey.ExportSubjectPublicKeyInfo()))) throw new Exception("wrong public key accepted");
+    }
+    if (!ClientUpdater.VerifyManifestSignature(manifestBytes, Encoding.ASCII.GetBytes(Convert.ToBase64String(signature)), testPublicKey)) throw new Exception("base64 signature rejected");
+    if (ClientUpdater.VerifyManifestSignature(manifestBytes, new byte[16], testPublicKey)) throw new Exception("truncated signature accepted");
+    if (ClientUpdater.VerifyManifestSignature(manifestBytes, signature, ClientUpdater.UpdateSignaturePublicKeyBase64)) throw new Exception("placeholder public key accepted a signature");
+    var manifest = ClientUpdater.ParseManifest(manifestJson) ?? throw new Exception("manifest parse failed");
+    if (manifest.VersionText != "9.9.9" || manifest.Channel != "stable" || manifest.MinVersion != "1.0.0" || manifest.Size != 123 || manifest.Sha256 != new string('a', 64) || manifest.FileName != "CampusRelayClient-v9.9.9-win-x64.zip") throw new Exception("manifest fields wrong");
+    var current = new Version(1, 2, 3);
+    var plain = ClientUpdater.EvaluateManifest(manifest, current, null, null);
+    if (plain.Update is null || plain.Update.VersionText != "9.9.9" || plain.WaitingForTarget) throw new Exception("untargeted evaluation wrong");
+    var waiting = ClientUpdater.EvaluateManifest(manifest, current, "9.9.10", null);
+    if (waiting.Update is not null || !waiting.WaitingForTarget || waiting.TargetVersion != "9.9.10") throw new Exception("target waiting evaluation wrong");
+    var matched = ClientUpdater.EvaluateManifest(manifest, current, "9.9.9", "stable");
+    if (matched.Update is null || matched.WaitingForTarget) throw new Exception("target match evaluation wrong");
+    var mismatch = ClientUpdater.EvaluateManifest(manifest, current, null, "beta");
+    if (mismatch.Update is not null) throw new Exception("channel mismatch not rejected");
+    var manifestTooNew = manifest with { MinVersion = "9.0.0" };
+    var blockedByMin = ClientUpdater.EvaluateManifest(manifestTooNew, current, null, null);
+    if (blockedByMin.Update is not null || blockedByMin.WaitingForTarget || string.IsNullOrEmpty(blockedByMin.Message)) throw new Exception("min_version gate wrong");
+    if (ClientUpdater.ParseManifest("not json") is not null) throw new Exception("invalid manifest accepted");
+    Console.WriteLine("SIGNED_MANIFEST_CHECK_OK");
+    return;
+}
+
+if (args.Contains("--install-window-check"))
+{
+    static bool In(string? start, string? end, string now) => UpdateSchedule.IsWithinWindow(start, end, TimeOnly.Parse(now));
+    if (!In(null, null, "12:00")) throw new Exception("empty window should be unrestricted");
+    if (!In("22:00", "06:00", "23:30") || !In("22:00", "06:00", "05:59") || In("22:00", "06:00", "06:00") || In("22:00", "06:00", "12:00")) throw new Exception("overnight window wrong");
+    if (!In("08:00", "18:00", "08:00") || In("08:00", "18:00", "18:00") || In("08:00", "18:00", "07:59")) throw new Exception("day window wrong");
+    if (In("08:00", "18:00", "07:00") || !In("08:00", null, "08:00") || !In(null, "18:00", "17:59") || In(null, "18:00", "18:00")) throw new Exception("one-sided window wrong");
+    if (!In("not-a-time", "also-bad", "12:00")) throw new Exception("invalid window should be unrestricted");
+    Console.WriteLine("INSTALL_WINDOW_CHECK_OK");
+    return;
+}
+
+if (args.Contains("--policy-check"))
+{
+    var policy = DevicePolicy.Parse("{\"status\":\"ok\",\"revision\":7,\"policy\":{\"telemetry_interval_minutes\":5,\"auto_update_enabled\":true,\"update_channel\":\"stable\",\"target_version\":\"1.3.0\",\"auto_install_enabled\":true,\"install_window_start\":\"22:00\",\"install_window_end\":\"06:00\",\"log_level\":\"info\",\"diagnostics_upload_enabled\":false}}") ?? throw new Exception("policy parse failed");
+    if (policy.Revision != 7 || policy.TelemetryIntervalMinutes != 5 || policy.AutoUpdateEnabled != true || policy.UpdateChannel != "stable" || policy.TargetVersion != "1.3.0" || policy.AutoInstallEnabled != true || policy.InstallWindowStart != "22:00" || policy.InstallWindowEnd != "06:00" || policy.LogLevel != "info" || policy.DiagnosticsUploadEnabled != false) throw new Exception("policy fields wrong");
+    var partial = DevicePolicy.Parse("{\"status\":\"ok\",\"revision\":8,\"policy\":{\"auto_update_enabled\":false}}") ?? throw new Exception("partial policy parse failed");
+    if (partial.Revision != 8 || partial.TelemetryIntervalMinutes is not null || partial.AutoUpdateEnabled != false || partial.TargetVersion is not null) throw new Exception("partial policy wrong");
+    if (DevicePolicy.Parse("not json") is not null) throw new Exception("invalid policy accepted");
+    Console.WriteLine("POLICY_CHECK_OK");
+    return;
+}
+
+if (args.Contains("--telemetry-check"))
+{
+    var json = new DeviceTelemetry("1.2.3", "Windows 10", 12, true, 3, 1, "ready", "1.3.0", 4).ToJson();
+    foreach (var expected in new[] { "\"app_version\":\"1.2.3\"", "\"os_version\":\"Windows 10\"", "\"uptime_seconds\":12", "\"ws_connected\":true", "\"notifications_received\":3", "\"notifications_failed\":1", "\"update_status\":\"ready\"", "\"pending_version\":\"1.3.0\"", "\"policy_revision\":4" })
+        if (!json.Contains(expected, StringComparison.Ordinal)) throw new Exception("telemetry missing " + expected + " in " + json);
+    foreach (var forbidden in new[] { "content", "title", "sender", "logs", "secret", "token", "message" })
+        if (json.Contains(forbidden, StringComparison.OrdinalIgnoreCase)) throw new Exception("telemetry leaked forbidden field " + forbidden);
+    Console.WriteLine("TELEMETRY_CHECK_OK " + json);
+    return;
+}
+
+if (args.Contains("--protocol-check"))
+{
+    await CampusRelayClient.Smoke.ProtocolCheck.RunAsync();
     return;
 }
 
