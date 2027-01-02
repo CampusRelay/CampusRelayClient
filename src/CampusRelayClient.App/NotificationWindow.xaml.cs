@@ -21,6 +21,9 @@ public partial class NotificationWindow : Window
     private ScaleTransform? _cardScale;
     private TranslateTransform? _cardTranslate;
 
+    /// <summary>当前通知是否在等待“确认收到”（用于更新安装前避免打断待确认消息）。</summary>
+    public bool RequiresConfirmation => _requiresConfirm;
+
     public NotificationWindow(DeviceMessage message, TimeSpan? displayDuration = null, bool fadeAnimation = true, int opacityPercent = -1, Func<Task>? confirmAction = null, bool enforceFullScreenRules = true)
     {
         _fadeAnimation = fadeAnimation;
