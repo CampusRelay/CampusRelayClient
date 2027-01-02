@@ -157,7 +157,7 @@ public partial class MainWindow : Window
                 }
                 else
                 {
-                    _settings.AutoEnrollToken = token.Trim();
+                    _settings.AutoEnrollToken = token.Trim().ToUpperInvariant();
                     AppendLog("收到自动接入启动参数，将自动接入学校设备");
                 }
             }
