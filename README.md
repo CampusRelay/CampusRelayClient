@@ -1,6 +1,6 @@
 # CampusRelay Client
 
-CampusRelay 教室端客户端（Windows）。最新发布：**v1.2.3**（[GitHub Releases](https://github.com/CampusRelay/CampusRelayClient/releases)）。
+CampusRelay 教室端客户端（Windows）。最新发布：**v1.2.5**（[GitHub Releases](https://github.com/CampusRelay/CampusRelayClient/releases)）。
 
 [![Client CI](https://github.com/CampusRelay/CampusRelayClient/actions/workflows/client-ci.yml/badge.svg)](https://github.com/CampusRelay/CampusRelayClient/actions/workflows/client-ci.yml)
 
@@ -104,7 +104,7 @@ CI 在 `windows-latest` 上还原、编译客户端和 Smoke 项目，运行 `--
 
 `.github/workflows/client-release.yml` 在推送 `v*` tag（或手动传入已有 tag）时运行：
 
-1. 校验 tag 与 `CampusRelayClient.App.csproj` 的 `Version` 一致（例如 tag `v1.2.3` 对应 Version 1.2.3）；
+1. 校验 tag 与 `CampusRelayClient.App.csproj` 的 `Version` 一致（例如 tag `v1.2.5` 对应 Version 1.2.5）；
 2. 重新编译、运行 smoke 检查、publish 并生成根目录直接包含 exe 的平铺 ZIP，资产名 `CampusRelayClient-vX.Y.Z-win-x64.zip`；
 3. 若 Release 已存在则 `gh release upload --clobber` 更新同一资产（保留原 Release Notes）；不存在则创建 Release；
 4. 自动更新读取 `releases/latest`；下载站 `download.orlyn.top` 每 15 分钟自动检查最新 Release 并更新 `releases.json` / 下载文件（也可手动运行 Server 仓库的 Deploy Download Site workflow）。
@@ -117,7 +117,7 @@ git tag v1.2.4
 git push origin v1.2.4
 ```
 
-手动重新构建发布（已有 tag）：Actions → Client Release → Run workflow → 输入 tag（例如 `v1.2.3`）。
+手动重新构建发布（已有 tag）：Actions → Client Release → Run workflow → 输入 tag（例如 `v1.2.5`）。
 
 > 构建也可以本地复现：
 

@@ -36,9 +36,9 @@ public partial class NotificationWindow : Window
         KindText.Text = "CampusRelay · " + levelName;
         KindText.Foreground = new SolidColorBrush(type switch
         {
-            "notice" => Color.FromRgb(75, 96, 214),
-            "reminder" => Color.FromRgb(177, 101, 15),
-            _ => Color.FromRgb(16, 126, 90),
+            "notice" => Color.FromRgb(84, 88, 214),
+            "reminder" => Color.FromRgb(154, 99, 0),
+            _ => Color.FromRgb(14, 122, 82),
         });
         TitleText.Text = message.DisplayTitle();
         BodyText.Text = message.Content;
