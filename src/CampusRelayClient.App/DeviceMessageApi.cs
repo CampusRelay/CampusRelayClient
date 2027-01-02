@@ -158,7 +158,7 @@ public sealed class DeviceMessageApi : IDisposable
     {
         var body = new Dictionary<string, object?>
         {
-            ["enrollment_token"] = enrollmentToken,
+            ["enrollment_token"] = enrollmentToken.Trim().ToUpperInvariant(),
             ["client_type"] = DefaultClientType,
             ["reported_name"] = string.IsNullOrWhiteSpace(reportedName) ? Environment.MachineName : reportedName!.Trim(),
         };

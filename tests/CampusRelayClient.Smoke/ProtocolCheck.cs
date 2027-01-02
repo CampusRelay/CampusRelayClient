@@ -34,7 +34,7 @@ public static class ProtocolCheck
             if (provisioned.DeviceId != 11 || provisioned.ClientType != "campusrelay_client" || provisioned.RegistrationSource != "enrollment_code" || provisioned.ClassroomName != "测试班" || provisioned.SchoolName != "测试学校")
                 throw new Exception("provision response parse wrong");
 
-            var auto = await DeviceMessageApi.AutoProvisionAsync(server, "auto-token-xyz", "TEST-PC");
+            var auto = await DeviceMessageApi.AutoProvisionAsync(server, "abc123", "TEST-PC");
             if (auto.DeviceId != 12 || auto.RegistrationSource != "auto_enroll" || auto.ClientType != "campusrelay_client" || auto.DeviceSecret != "crdev_auto_secret" || auto.SchoolName != "测试学校")
                 throw new Exception("auto-provision response parse wrong");
 
@@ -52,7 +52,7 @@ public static class ProtocolCheck
             foreach (var expected in new[] { "\"enrollment_code\":\"abc123\"", "\"class_name\":\"TestClass1\"", "\"client_type\":\"campusrelay_client\"", "\"reported_name\":\"TEST-PC\"" })
                 if (!provisionBody.Contains(expected, StringComparison.Ordinal)) throw new Exception("provision body missing " + expected + " in " + provisionBody);
             var autoBody = all.Single(r => r.Path == "/devices/auto-provision").Body;
-            foreach (var expected in new[] { "\"enrollment_token\":\"auto-token-xyz\"", "\"client_type\":\"campusrelay_client\"", "\"reported_name\":\"TEST-PC\"" })
+            foreach (var expected in new[] { "\"enrollment_token\":\"ABC123\"", "\"client_type\":\"campusrelay_client\"", "\"reported_name\":\"TEST-PC\"" })
                 if (!autoBody.Contains(expected, StringComparison.Ordinal)) throw new Exception("auto-provision body missing " + expected + " in " + autoBody);
             var telemetryRequest = all.Single(r => r.Path == "/devices/12/telemetry");
             if (telemetryRequest.Method != "POST") throw new Exception("telemetry method wrong");
